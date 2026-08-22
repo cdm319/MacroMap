@@ -1,7 +1,7 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 4c deployed
-Last reviewed: 2026-08-22
+Status: Approved implementation sequence; Phase 4c complete
+Last reviewed: 2026-08-23
 
 ## Delivery principles
 
@@ -30,8 +30,9 @@ Current progress:
 - Phase 4c is complete. The app generates and displays a deterministic weekly
   draft with per-profile portions, macro summaries, same-day duplicate
   avoidance, meal-type variation, recent dinner penalties, and shortfall
-  diagnostics.
-- Phases 4d-6 have not started.
+  diagnostics. A recipe can be replaced and pinned, and regeneration plans
+  every unpinned slot around the fixed meals.
+- Phases 4d-4e, the remaining Phase 5 work, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
 
@@ -144,7 +145,8 @@ Deliverables:
   sensible batch rounding; a
   deterministic bounded planner; shortfall diagnostics; daily macro summaries;
   same-day duplicate avoidance; the three-breakfast, four-lunch, and five-dinner
-  variety targets; and the two-week dinner-history penalty.
+  variety targets; the two-week dinner-history penalty; direct recipe
+  replacement; and pinned-aware regeneration.
 - **4d — Grocery generation:** a provisional grocery list generated from the
   current plan, with compatible-unit and canonical-ingredient consolidation.
 - **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic
@@ -156,7 +158,7 @@ Exit criteria:
 - search and sorting operate across the complete recipe library rather than
   only the currently loaded page;
 - golden tests cover the full priority order, meal-type repetition, impossible
-  targets, deterministic tie-breaking, and DST;
+  targets, deterministic tie-breaking, pinned meals, and DST;
 - the scheduler cannot create duplicate weekly drafts;
 - grocery totals exactly reconcile to planned recipe snapshots; and
 - no AI call occurs during ordinary plan generation.
@@ -165,7 +167,7 @@ Exit criteria:
 
 Deliverables:
 
-- direct portion and recipe replacement controls;
+- direct portion controls;
 - structured interpretation of conversational revisions;
 - minimal-change re-planning and a consequential-change summary;
 - draft approval and active grocery list;

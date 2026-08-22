@@ -13,7 +13,9 @@ import {
   recipeSchema,
   runtimeConfigSchema,
   sessionResponseSchema,
+  weeklyPlanGenerateRequestSchema,
   weeklyPlanDiagnosticSchema,
+  weeklyPlanMutationSchema,
   weeklyPlanSchema,
 } from './index.js';
 
@@ -194,6 +196,29 @@ describe('shared API contracts', () => {
         add: [],
         recipeIds: change.recipeIds,
         remove: [],
+      }),
+    ).toThrow();
+  });
+
+  it('accepts versioned generation and direct plan changes', () => {
+    expect(weeklyPlanGenerateRequestSchema.parse({})).toEqual({
+      preservePins: true,
+    });
+    expect(
+      weeklyPlanMutationSchema.parse({
+        action: 'replace-meal',
+        date: '2026-08-24',
+        mealType: 'dinner',
+        recipeId: '00000000-0000-4000-8000-000000000201',
+        version: 3,
+      }),
+    ).toMatchObject({ action: 'replace-meal', version: 3 });
+    expect(() =>
+      weeklyPlanMutationSchema.parse({
+        action: 'set-pin',
+        date: '2026-08-24',
+        mealType: 'dinner',
+        pinned: true,
       }),
     ).toThrow();
   });
@@ -423,6 +448,7 @@ describe('shared API contracts', () => {
             recipeTitle: 'Planning recipe',
           },
           mealType,
+          pinned: false,
         })),
       })),
       diagnostics: [],
@@ -460,6 +486,17 @@ describe('shared API contracts', () => {
         ),
       }),
     ).toThrow();
+
+    const legacyPlan = {
+      ...plan,
+      days: plan.days.map((day) => ({
+        ...day,
+        slots: day.slots.map(({ meal, mealType }) => ({ meal, mealType })),
+      })),
+    };
+    expect(weeklyPlanSchema.parse(legacyPlan).days[0]?.slots[0]?.pinned).toBe(
+      false,
+    );
   });
 
   it('accepts meal variety diagnostics', () => {

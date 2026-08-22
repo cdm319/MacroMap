@@ -1,9 +1,18 @@
 import {
   apiErrorSchema,
+  weeklyPlanGenerateRequestSchema,
+  weeklyPlanMutationSchema,
   weeklyPlanSchema,
   type WeeklyPlan,
+  type WeeklyPlanMutation,
 } from '@macromap/contracts';
 import { apiRequest, type ApiConfig } from './api-client';
+
+type WithoutVersion<T> = T extends { version: number }
+  ? Omit<T, 'version'>
+  : never;
+
+export type WeeklyPlanChange = WithoutVersion<WeeklyPlanMutation>;
 
 export async function getWeeklyPlan(
   config: ApiConfig,
@@ -21,11 +30,36 @@ export async function getWeeklyPlan(
 export async function generateWeeklyPlan(
   config: ApiConfig,
   weekStart: string,
+  options: { readonly preservePins?: boolean; readonly version?: number } = {},
 ): Promise<WeeklyPlan> {
+  const body = weeklyPlanGenerateRequestSchema.parse(options);
   const response = await apiRequest(
     config,
     `${config.baseUrl}/v1/weekly-plans/${weekStart}/generate`,
-    { method: 'POST' },
+    {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    },
+  );
+  return weeklyPlanSchema.parse(await response.json());
+}
+
+export async function updateWeeklyPlan(
+  config: ApiConfig,
+  weekStart: string,
+  change: WeeklyPlanChange,
+  version: number,
+): Promise<WeeklyPlan> {
+  const body = weeklyPlanMutationSchema.parse({ ...change, version });
+  const response = await apiRequest(
+    config,
+    `${config.baseUrl}/v1/weekly-plans/${weekStart}`,
+    {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'PATCH',
+    },
   );
   return weeklyPlanSchema.parse(await response.json());
 }

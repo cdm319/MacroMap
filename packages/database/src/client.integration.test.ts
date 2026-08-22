@@ -178,6 +178,7 @@ if (databaseUrl === undefined) {
                   recipeTitle: 'Planning dinner',
                 },
                 mealType: 'dinner',
+                pinned: false,
               },
             ],
           },

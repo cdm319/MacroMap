@@ -285,7 +285,7 @@ export class MacroMapStack extends Stack {
         'WeeklyPlanIntegration',
         sessionFunction,
       ),
-      methods: [HttpMethod.GET],
+      methods: [HttpMethod.GET, HttpMethod.PATCH],
       path: '/v1/weekly-plans/{weekStart}',
     });
     api.addRoutes({

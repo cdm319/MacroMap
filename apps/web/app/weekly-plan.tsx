@@ -1,9 +1,19 @@
 'use client';
 
-import type { SessionResponse, WeeklyPlan } from '@macromap/contracts';
+import type {
+  MealType,
+  SessionResponse,
+  WeeklyPlan,
+} from '@macromap/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiConfig } from './api-client';
-import { generateWeeklyPlan, getWeeklyPlan } from './weekly-plan-api';
+import { MealReplacementDialog } from './meal-replacement-dialog';
+import {
+  generateWeeklyPlan,
+  getWeeklyPlan,
+  updateWeeklyPlan,
+  type WeeklyPlanChange,
+} from './weekly-plan-api';
 
 interface WeeklyPlanViewProps {
   readonly api: ApiConfig | undefined;
@@ -16,12 +26,24 @@ type PlanState =
   | { readonly kind: 'ready'; readonly plan: WeeklyPlan }
   | { readonly kind: 'error'; readonly message: string };
 
+interface SelectedSlot {
+  readonly currentRecipeId?: string;
+  readonly date: string;
+  readonly mealType: MealType;
+}
+
 export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
   const weekStart = nextMonday();
   const [state, setState] = useState<PlanState>(
     api === undefined ? { kind: 'empty' } : { kind: 'loading' },
   );
   const [generating, setGenerating] = useState(false);
+  const [message, setMessage] = useState<string>();
+  const [replacement, setReplacement] = useState<SelectedSlot>();
+  const [updatingSlot, setUpdatingSlot] = useState<string>();
+  const plan = state.kind === 'ready' ? state.plan : null;
+  const hasPins =
+    plan?.days.some((day) => day.slots.some((slot) => slot.pinned)) ?? false;
 
   const load = useCallback(async () => {
     if (api === undefined) return;
@@ -39,18 +61,71 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     };
   }, [api, weekStart]);
 
-  async function generate(): Promise<void> {
+  async function generate(startOver = false): Promise<void> {
     if (api === undefined) return;
+    if (
+      startOver &&
+      !window.confirm('Remove every pin and generate a completely new draft?')
+    ) {
+      return;
+    }
     setGenerating(true);
+    setMessage(undefined);
     try {
       setState({
         kind: 'ready',
-        plan: await generateWeeklyPlan(api, weekStart),
+        plan: await generateWeeklyPlan(api, weekStart, {
+          preservePins: !startOver,
+          ...(plan === null ? {} : { version: plan.version }),
+        }),
       });
     } catch (error) {
-      setState({ kind: 'error', message: messageFrom(error) });
+      if (plan === null)
+        setState({ kind: 'error', message: messageFrom(error) });
+      else setMessage(messageFrom(error));
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function mutatePlan(change: WeeklyPlanChange): Promise<void> {
+    if (api === undefined || plan === null) return;
+    const slotKey = `${change.date}:${change.mealType}`;
+    setUpdatingSlot(slotKey);
+    setMessage(undefined);
+    try {
+      const updated = await updateWeeklyPlan(
+        api,
+        weekStart,
+        change,
+        plan.version,
+      );
+      setState({ kind: 'ready', plan: updated });
+    } finally {
+      setUpdatingSlot(undefined);
+    }
+  }
+
+  async function replaceMeal(recipeId: string): Promise<void> {
+    if (replacement === undefined) return;
+    await mutatePlan({
+      action: 'replace-meal',
+      date: replacement.date,
+      mealType: replacement.mealType,
+      recipeId,
+    });
+    setReplacement(undefined);
+  }
+
+  async function setPinned(
+    date: string,
+    mealType: MealType,
+    pinned: boolean,
+  ): Promise<void> {
+    try {
+      await mutatePlan({ action: 'set-pin', date, mealType, pinned });
+    } catch (error) {
+      setMessage(messageFrom(error));
     }
   }
 
@@ -59,7 +134,6 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     void load();
   }
 
-  const plan = state.kind === 'ready' ? state.plan : null;
   return (
     <section className="weekly-plan-page" aria-labelledby="weekly-plan-title">
       <header className="weekly-plan-heading">
@@ -69,17 +143,30 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
           <p>{weekLabel(weekStart)}</p>
         </div>
         {api !== undefined && state.kind !== 'loading' ? (
-          <button
-            className="primary-button"
-            disabled={generating}
-            onClick={() => void generate()}
-          >
-            {generating
-              ? 'Planning…'
-              : plan === null
-                ? 'Generate draft'
-                : 'Regenerate draft'}
-          </button>
+          <div className="plan-heading-actions">
+            {hasPins ? (
+              <button
+                className="secondary-button"
+                disabled={generating || updatingSlot !== undefined}
+                onClick={() => void generate(true)}
+              >
+                Start over
+              </button>
+            ) : null}
+            <button
+              className="primary-button"
+              disabled={generating || updatingSlot !== undefined}
+              onClick={() => void generate()}
+            >
+              {generating
+                ? 'Planning…'
+                : plan === null
+                  ? 'Generate draft'
+                  : hasPins
+                    ? 'Regenerate alternatives'
+                    : 'Regenerate draft'}
+            </button>
+          </div>
         ) : null}
       </header>
 
@@ -107,17 +194,47 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
           </button>
         </div>
       ) : null}
-      {plan !== null ? <Plan plan={plan} session={session} /> : null}
+      {message === undefined ? null : (
+        <p className="plan-action-error" role="alert">
+          {message}
+        </p>
+      )}
+      {plan !== null ? (
+        <Plan
+          onPin={(date, mealType, pinned) =>
+            void setPinned(date, mealType, pinned)
+          }
+          onReplace={setReplacement}
+          plan={plan}
+          session={session}
+          updatingSlot={updatingSlot}
+        />
+      ) : null}
+      {api !== undefined && replacement !== undefined ? (
+        <MealReplacementDialog
+          api={api}
+          currentRecipeId={replacement.currentRecipeId}
+          mealType={replacement.mealType}
+          onCancel={() => setReplacement(undefined)}
+          onReplace={replaceMeal}
+        />
+      ) : null}
     </section>
   );
 }
 
 function Plan({
+  onPin,
+  onReplace,
   plan,
   session,
+  updatingSlot,
 }: {
+  readonly onPin: (date: string, mealType: MealType, pinned: boolean) => void;
+  readonly onReplace: (slot: SelectedSlot) => void;
   plan: WeeklyPlan;
   session: SessionResponse;
+  readonly updatingSlot: string | undefined;
 }) {
   const people = new Map(session.people.map((person) => [person.id, person]));
   return (
@@ -144,29 +261,64 @@ function Plan({
               <h2>{dayName(day.date)}</h2>
             </header>
             <div className="day-meals">
-              {day.slots.map(({ meal, mealType }) => (
-                <section className="meal-slot" key={mealType}>
-                  <p className="meal-slot-label">{mealType}</p>
-                  {meal === null ? (
-                    <p className="empty-meal">No suitable recipe</p>
-                  ) : (
-                    <>
-                      <h3>{meal.recipeTitle}</h3>
-                      <p>
-                        {meal.portions
-                          .map(
-                            (portion) =>
-                              `${people.get(portion.personId)?.displayName ?? 'Profile'} ${formatServings(portion.servings)}`,
-                          )
-                          .join(' · ')}
-                      </p>
-                      <p className="batch-size">
-                        Cook {formatServings(meal.batchServings)} total
-                      </p>
-                    </>
-                  )}
-                </section>
-              ))}
+              {day.slots.map(({ meal, mealType, pinned }) => {
+                const slotKey = `${day.date}:${mealType}`;
+                const updating = updatingSlot === slotKey;
+                return (
+                  <section className="meal-slot" key={mealType}>
+                    <div className="meal-slot-heading">
+                      <p className="meal-slot-label">{mealType}</p>
+                      {meal === null ? null : (
+                        <button
+                          aria-label={`${pinned ? 'Unpin' : 'Pin'} ${meal.recipeTitle} on ${dayName(day.date)}`}
+                          aria-pressed={pinned}
+                          className="pin-button"
+                          disabled={updating}
+                          onClick={() => onPin(day.date, mealType, !pinned)}
+                          type="button"
+                        >
+                          {updating ? 'Saving…' : pinned ? 'Pinned' : 'Pin'}
+                        </button>
+                      )}
+                    </div>
+                    {meal === null ? (
+                      <p className="empty-meal">No suitable recipe</p>
+                    ) : (
+                      <>
+                        <h3>{meal.recipeTitle}</h3>
+                        <p>
+                          {meal.portions
+                            .map(
+                              (portion) =>
+                                `${people.get(portion.personId)?.displayName ?? 'Profile'} ${formatServings(portion.servings)}`,
+                            )
+                            .join(' · ')}
+                        </p>
+                        <p className="batch-size">
+                          Cook {formatServings(meal.batchServings)} total
+                        </p>
+                      </>
+                    )}
+                    <button
+                      aria-label={`Replace ${meal?.recipeTitle ?? mealType} on ${dayName(day.date)}`}
+                      className="replace-meal-button"
+                      disabled={updating}
+                      onClick={() =>
+                        onReplace({
+                          ...(meal === null
+                            ? {}
+                            : { currentRecipeId: meal.recipeId }),
+                          date: day.date,
+                          mealType,
+                        })
+                      }
+                      type="button"
+                    >
+                      Replace
+                    </button>
+                  </section>
+                );
+              })}
             </div>
             <div className="day-macros">
               {day.macros.map(({ personId, planned, target }) => (

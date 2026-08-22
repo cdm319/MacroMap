@@ -1,7 +1,7 @@
 # MacroMap technical architecture
 
 Status: Approved; Phase 4c complete
-Last reviewed: 2026-08-21
+Last reviewed: 2026-08-23
 
 ## Purpose and authority
 
@@ -261,7 +261,8 @@ step.
   an optimistic-concurrency version, and the validated current draft document.
   The document contains the 21 timetable slots, source recipe identifiers,
   combined batch scale, per-profile quarter-serving portions, daily macro
-  summaries, and generation diagnostics.
+  summaries, generation diagnostics, and which meals are pinned during draft
+  review.
 - `planned_meal_snapshot`: immutable recipe instructions, ingredients,
   nutrition, quantities, and attribution used by that plan revision.
 - `grocery_list` and `grocery_item`: generated requirements plus user additions,
@@ -348,6 +349,12 @@ overwhelm the others.
 The search first applies the normal same-day and meal-type repetition limits.
 If that draft breaches a daily macro guardrail, it retries with those limits
 relaxed and keeps whichever draft has the smaller material macro shortfall.
+
+Pinned meals are fixed inputs before search begins. Their macros, recipe uses,
+same-day presence, flavour, history, and ingredients therefore influence every
+unpinned choice even when the pin occurs later in the week. A pin preserves the
+recipe, day, meal type, and current per-person portions. Direct replacement
+fixes every other slot for that operation and pins the replacement.
 
 Revision requests pin every unaffected meal. The planner first tries the
 explicit change alone, then portion changes, then an increasing number of meal

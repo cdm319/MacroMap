@@ -1,7 +1,7 @@
 # API conventions
 
 Status: Phase 4c complete
-Last reviewed: 2026-08-21
+Last reviewed: 2026-08-23
 
 ## Phase 1 session endpoint
 
@@ -249,13 +249,20 @@ content remains stored with the import.
   draft for a Monday `YYYY-MM-DD` week start. It returns `404 PLAN_NOT_FOUND`
   before a draft exists.
 - `POST /v1/weekly-plans/{weekStart}/generate` deterministically creates or
-  replaces that draft. It returns `422 MACRO_TARGETS_REQUIRED` until every
-  active profile has complete targets.
+  replaces that draft. An existing draft requires its current `version` and
+  preserves pins by default; `preservePins: false` starts over. It returns
+  `MACRO_TARGETS_REQUIRED` with status 422 until every active profile has
+  complete targets.
+- `PATCH /v1/weekly-plans/{weekStart}` applies one versioned `replace-meal` or
+  `set-pin` action. Replacement accepts a saved planning-ready recipe tagged
+  for that meal type, leaves every other slot unchanged, and pins the new meal.
+  A stale version returns `409 PLAN_VERSION_CONFLICT`.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total
 batch servings to cook; and planned-versus-target kcal, protein, carbohydrate,
-and fat for every profile. No person receives more than one recipe serving.
+and fat for every profile. Each slot also states whether it is pinned. No person
+receives more than one recipe serving.
 The calorie target excludes the household snack reserve; protein,
 carbohydrate, and fat show the full daily targets. A day is in range when
 calories are within 10% of the non-snack target, protein reaches at least 90%,
@@ -270,6 +277,12 @@ response reports a meal-type-specific diagnostic when the planner cannot meet
 one of these best-effort targets. It likewise avoids placing the same recipe in
 multiple slots on one day and reports when that is unavoidable.
 
+Regeneration treats every pinned meal as fixed before search begins, including
+pins later in the week. Their portions, macros, repetition, flavour, history,
+and ingredient reuse all affect the alternatives. Pins override best-effort
+variation and macro objectives; any resulting shortfall remains visible in the
+diagnostics. A separate start-over request removes all pins.
+
 Material macro-range breaches take priority over variation. Once a plan is
 inside the accepted ranges, repetition and flavour objectives are evaluated
 before small differences in exact calorie or protein proximity.
@@ -277,5 +290,5 @@ before small differences in exact calorie or protein proximity.
 Only active, unarchived, planning-ready saved recipes are candidates. The
 planner uses the previous 14 days of stored dinners as a penalty and never
 calls AI. Generation changes only the selected week's current draft. Approval,
-revision, grocery generation, automatic Friday scheduling, and immutable meal
-snapshots are not part of these endpoints yet.
+conversational revision, grocery generation, automatic Friday scheduling, and
+immutable meal snapshots are not part of these endpoints yet.

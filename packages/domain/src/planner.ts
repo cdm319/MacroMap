@@ -7,7 +7,6 @@ const mealShares: Record<MealType, number> = {
   lunch: 0.3,
   dinner: 0.45,
 };
-const partialDayShares = [0, mealShares.breakfast, 1 - mealShares.dinner];
 const variationTargets: Record<
   MealType,
   { readonly minimumDistinct: number; readonly maximumUses: number }
@@ -18,7 +17,7 @@ const variationTargets: Record<
 };
 const servingOptions = [0.25, 0.5, 0.75, 1];
 const beamWidth = 80;
-const noRecipeIds: ReadonlySet<string> = new Set();
+const slotsPerWeek = daysPerWeek * mealTypes.length;
 
 export interface PlanningPerson {
   readonly displayName: string;
@@ -62,6 +61,7 @@ export interface PlannedDay {
   readonly slots: ReadonlyArray<{
     readonly meal: PlannedMeal | null;
     readonly mealType: MealType;
+    readonly pinned: boolean;
   }>;
 }
 
@@ -105,11 +105,19 @@ export interface GeneratedWeeklyPlan {
 }
 
 export interface WeeklyPlanningInput {
+  readonly fixedSlots?: ReadonlyArray<FixedPlanningSlot>;
   readonly people: ReadonlyArray<PlanningPerson>;
   readonly recentDinnerRecipeIds: ReadonlyArray<string>;
   readonly recipes: ReadonlyArray<PlanningRecipe>;
   readonly snackReserve: number;
   readonly weekStart: string;
+}
+
+export interface FixedPlanningSlot {
+  readonly date: string;
+  readonly meal: PlannedMeal | null;
+  readonly mealType: MealType;
+  readonly pinned: boolean;
 }
 
 interface Candidate {
@@ -134,22 +142,12 @@ interface MacroScore {
 }
 
 interface PlanState {
-  readonly breakfastLunchRepetition: number;
-  readonly completedMacroGuardrail: number;
-  readonly completedMacroPreference: number;
-  readonly currentDayRecipeIds: ReadonlySet<string>;
-  readonly dinnerRepetition: number;
-  readonly flavourRepetition: number;
-  readonly historyPenalty: number;
-  readonly ingredientReuse: number;
-  readonly lastMealByType: Readonly<Record<MealType, Candidate | null>>;
-  readonly mealCountsByType: Readonly<
-    Record<MealType, ReadonlyMap<string, number>>
-  >;
-  readonly meals: ReadonlyArray<Candidate | null>;
-  readonly sameDayRepetition: number;
-  readonly tieBreaker: number;
-  readonly usedIngredients: ReadonlySet<string>;
+  readonly meals: ReadonlyArray<Candidate | null | undefined>;
+}
+
+interface FixedPlan {
+  readonly meals: ReadonlyArray<Candidate | null | undefined>;
+  readonly pinnedSlots: ReadonlySet<number>;
 }
 
 export function generateWeeklyPlan(
@@ -160,17 +158,18 @@ export function generateWeeklyPlan(
   const candidates = new Map(
     mealTypes.map((mealType) => [mealType, createCandidates(input, mealType)]),
   );
-  const recentDinnerIds = new Set(input.recentDinnerRecipeIds);
-  const variedPlan = search(input, candidates, recentDinnerIds, true);
+  const fixed = fixedPlan(input, candidates);
+  const variedPlan = search(input, candidates, fixed.meals, true);
   const winner =
-    variedPlan.completedMacroGuardrail === 0
+    scoreState(variedPlan, input)[0] === 0
       ? variedPlan
       : betterMacroPlan(
           variedPlan,
-          search(input, candidates, recentDinnerIds, false),
+          search(input, candidates, fixed.meals, false),
+          input,
         );
 
-  const days = buildDays(winner, input);
+  const days = buildDays(winner, input, fixed.pinnedSlots);
   return {
     days,
     diagnostics: buildDiagnostics(days, winner, input),
@@ -179,36 +178,93 @@ export function generateWeeklyPlan(
   };
 }
 
+export function replaceWeeklyPlanMeal(
+  input: WeeklyPlanningInput,
+  plan: GeneratedWeeklyPlan,
+  replacement: {
+    readonly date: string;
+    readonly mealType: MealType;
+    readonly recipeId: string;
+  },
+): GeneratedWeeklyPlan {
+  const candidate = createCandidates(input, replacement.mealType).find(
+    ({ recipe }) => recipe.id === replacement.recipeId,
+  );
+  if (candidate === undefined) {
+    throw new RangeError('Choose a planning-ready recipe for this meal.');
+  }
+
+  let replaced = false;
+  const fixedSlots = plan.days.flatMap((day) =>
+    day.slots.map((slot) => {
+      const isReplacement =
+        day.date === replacement.date && slot.mealType === replacement.mealType;
+      if (isReplacement) replaced = true;
+      return {
+        date: day.date,
+        meal: isReplacement ? candidate.meal : slot.meal,
+        mealType: slot.mealType,
+        pinned: isReplacement || slot.pinned,
+      };
+    }),
+  );
+  if (!replaced) throw new RangeError('Choose a meal in this weekly draft.');
+
+  return generateWeeklyPlan({ ...input, fixedSlots });
+}
+
+export function setWeeklyPlanMealPinned(
+  plan: GeneratedWeeklyPlan,
+  change: {
+    readonly date: string;
+    readonly mealType: MealType;
+    readonly pinned: boolean;
+  },
+): GeneratedWeeklyPlan {
+  let changed = false;
+  const days = plan.days.map((day) => ({
+    ...day,
+    slots: day.slots.map((slot) => {
+      if (day.date !== change.date || slot.mealType !== change.mealType) {
+        return { ...slot, pinned: slot.pinned ?? false };
+      }
+      if (slot.meal === null) {
+        throw new RangeError('An empty meal slot cannot be pinned.');
+      }
+      changed = true;
+      return { ...slot, pinned: change.pinned };
+    }),
+  }));
+  if (!changed) throw new RangeError('Choose a meal in this weekly draft.');
+  return { ...plan, days };
+}
+
 function search(
   input: WeeklyPlanningInput,
   candidates: ReadonlyMap<MealType, ReadonlyArray<Candidate>>,
-  recentDinnerIds: ReadonlySet<string>,
+  fixedMeals: ReadonlyArray<Candidate | null | undefined>,
   enforceVariation: boolean,
 ): PlanState {
-  let states: ReadonlyArray<PlanState> = [emptyState()];
+  let states: ReadonlyArray<PlanState> = [{ meals: fixedMeals }];
 
-  for (
-    let slotIndex = 0;
-    slotIndex < daysPerWeek * mealTypes.length;
-    slotIndex += 1
-  ) {
+  for (let slotIndex = 0; slotIndex < slotsPerWeek; slotIndex += 1) {
+    if (fixedMeals[slotIndex] !== undefined) continue;
     const mealType = mealTypes[slotIndex % mealTypes.length]!;
     const options = candidates.get(mealType)!;
     const expanded = states.flatMap((state) => {
       const mealOptions: ReadonlyArray<Candidate | null> =
         options.length === 0
           ? [null]
-          : availableCandidates(state, options, mealType, enforceVariation);
+          : availableCandidates(
+              state,
+              options,
+              mealType,
+              slotIndex,
+              enforceVariation,
+            );
       return mealOptions.map((candidate) => {
-        const proposed = proposeMeal(
-          state,
-          candidate,
-          mealType,
-          input,
-          recentDinnerIds,
-        );
+        const proposed = setMeal(state, slotIndex, candidate);
         return {
-          candidate,
           score: scoreState(proposed, input),
           state: proposed,
         };
@@ -217,25 +273,42 @@ function search(
     states = expanded
       .sort((left, right) => compareScores(left.score, right.score))
       .slice(0, beamWidth)
-      .map(({ candidate, state }) => commitMeal(state, candidate, mealType));
+      .map(({ state }) => state);
   }
 
-  return states[0] ?? emptyState();
+  return states[0] ?? { meals: fixedMeals };
 }
 
 function availableCandidates(
   state: PlanState,
   candidates: ReadonlyArray<Candidate>,
   mealType: MealType,
+  slotIndex: number,
   enforceVariation: boolean,
 ): ReadonlyArray<Candidate> {
   if (!enforceVariation) return candidates;
 
+  const counts = recipeCounts(state.meals, mealType);
+  const remainingSlots = countUnfilledSlots(state.meals, mealType) - 1;
   const varied = candidates.filter((candidate) =>
-    keepsVariationPossible(state, candidate, mealType, candidates.length),
+    keepsVariationPossible(
+      counts,
+      candidate,
+      mealType,
+      candidates.length,
+      remainingSlots,
+    ),
   );
-  const recipesUsedToday =
-    mealType === 'breakfast' ? noRecipeIds : state.currentDayRecipeIds;
+  const recipesUsedToday = new Set(
+    state.meals
+      .slice(
+        Math.floor(slotIndex / mealTypes.length) * mealTypes.length,
+        (Math.floor(slotIndex / mealTypes.length) + 1) * mealTypes.length,
+      )
+      .flatMap((meal) =>
+        meal === null || meal === undefined ? [] : [meal.recipe.id],
+      ),
+  );
   const notUsedToday = (candidate: Candidate) =>
     !recipesUsedToday.has(candidate.recipe.id);
   const variedAndNewToday = varied.filter(notUsedToday);
@@ -248,12 +321,12 @@ function availableCandidates(
 }
 
 function keepsVariationPossible(
-  state: PlanState,
+  counts: ReadonlyMap<string, number>,
   candidate: Candidate,
   mealType: MealType,
   candidateCount: number,
+  remainingSlots: number,
 ): boolean {
-  const counts = state.mealCountsByType[mealType];
   const previousUses = counts.get(candidate.recipe.id) ?? 0;
   const target = variationTargets[mealType];
   const maximumUses = Math.max(
@@ -262,8 +335,6 @@ function keepsVariationPossible(
   );
   if (previousUses >= maximumUses) return false;
 
-  const completedSlots = Math.floor(state.meals.length / mealTypes.length);
-  const remainingSlots = daysPerWeek - completedSlots - 1;
   const distinctAfterSelection = counts.size + (previousUses === 0 ? 1 : 0);
   const minimumDistinct = Math.min(target.minimumDistinct, candidateCount);
   return distinctAfterSelection + remainingSlots >= minimumDistinct;
@@ -272,11 +343,81 @@ function keepsVariationPossible(
 function betterMacroPlan(
   variedPlan: PlanState,
   relaxedPlan: PlanState,
+  input: WeeklyPlanningInput,
 ): PlanState {
-  return variedPlan.completedMacroGuardrail <=
-    relaxedPlan.completedMacroGuardrail
+  return scoreState(variedPlan, input)[0]! <= scoreState(relaxedPlan, input)[0]!
     ? variedPlan
     : relaxedPlan;
+}
+
+function fixedPlan(
+  input: WeeklyPlanningInput,
+  candidates: ReadonlyMap<MealType, ReadonlyArray<Candidate>>,
+): FixedPlan {
+  const meals = Array.from(
+    { length: slotsPerWeek },
+    (): Candidate | null | undefined => undefined,
+  );
+  const pinnedSlots = new Set<number>();
+  for (const slot of input.fixedSlots ?? []) {
+    const index = planSlotIndex(input.weekStart, slot.date, slot.mealType);
+    if (meals[index] !== undefined) {
+      throw new RangeError('A weekly plan slot can be fixed only once.');
+    }
+    if (slot.meal === null) {
+      if (slot.pinned)
+        throw new RangeError('An empty meal slot cannot be pinned.');
+      meals[index] = null;
+      continue;
+    }
+    const candidate = candidates
+      .get(slot.mealType)
+      ?.find(({ recipe }) => recipe.id === slot.meal?.recipeId);
+    if (candidate === undefined) {
+      throw new RangeError(
+        'A fixed recipe is no longer planning-ready for this meal.',
+      );
+    }
+    validateFixedMeal(slot.meal, input.people);
+    meals[index] = {
+      ...candidate,
+      meal: { ...slot.meal, recipeTitle: candidate.recipe.title },
+    };
+    if (slot.pinned) pinnedSlots.add(index);
+  }
+  return { meals, pinnedSlots };
+}
+
+function planSlotIndex(
+  weekStart: string,
+  date: string,
+  mealType: MealType,
+): number {
+  const dayIndex = Array.from({ length: daysPerWeek }, (_, index) =>
+    addDays(weekStart, index),
+  ).indexOf(date);
+  if (dayIndex < 0) throw new RangeError('Choose a date in this weekly draft.');
+  return dayIndex * mealTypes.length + mealTypes.indexOf(mealType);
+}
+
+function validateFixedMeal(
+  meal: PlannedMeal,
+  people: ReadonlyArray<PlanningPerson>,
+): void {
+  const portions = new Map(
+    meal.portions.map(({ personId, servings }) => [personId, servings]),
+  );
+  const validPeople =
+    portions.size === people.length &&
+    people.every(({ id }) => portions.has(id)) &&
+    meal.portions.every(({ servings }) => servingOptions.includes(servings));
+  const batchServings = meal.portions.reduce(
+    (total, portion) => total + portion.servings,
+    0,
+  );
+  if (!validPeople || Math.abs(batchServings - meal.batchServings) > 0.001) {
+    throw new RangeError('A fixed meal has invalid portions.');
+  }
 }
 
 function validateInput(input: WeeklyPlanningInput): void {
@@ -368,192 +509,186 @@ function portionMacroScore(
   return [score.guardrail, score.preference];
 }
 
-function proposeMeal(
+function setMeal(
   state: PlanState,
-  candidate: Candidate | null,
-  mealType: MealType,
-  input: WeeklyPlanningInput,
-  recentDinnerIds: ReadonlySet<string>,
+  slotIndex: number,
+  meal: Candidate | null,
 ): PlanState {
-  const currentDayRecipeIds =
-    mealType === 'breakfast' ? noRecipeIds : state.currentDayRecipeIds;
-  const previousMeal = state.lastMealByType[mealType];
-  const previousUses =
-    candidate === null
-      ? 0
-      : (state.mealCountsByType[mealType].get(candidate.recipe.id) ?? 0);
-  const proposed: PlanState = {
-    breakfastLunchRepetition:
-      state.breakfastLunchRepetition +
-      (candidate !== null &&
-      mealType !== 'dinner' &&
-      previousUses >= variationTargets[mealType].maximumUses
-        ? 1
-        : 0),
-    completedMacroGuardrail: state.completedMacroGuardrail,
-    completedMacroPreference: state.completedMacroPreference,
-    currentDayRecipeIds,
-    dinnerRepetition:
-      state.dinnerRepetition +
-      (candidate !== null && mealType === 'dinner' && previousUses > 0 ? 1 : 0),
-    flavourRepetition:
-      state.flavourRepetition +
-      (candidate !== null && previousMeal !== null
-        ? mealSimilarity(previousMeal, candidate)
-        : 0),
-    historyPenalty:
-      state.historyPenalty +
-      (candidate !== null &&
-      mealType === 'dinner' &&
-      recentDinnerIds.has(candidate.recipe.id)
-        ? 1
-        : 0),
-    ingredientReuse:
-      state.ingredientReuse +
-      (candidate?.ingredientKeys.filter((ingredient) =>
-        state.usedIngredients.has(ingredient),
-      ).length ?? 0),
-    lastMealByType: state.lastMealByType,
-    mealCountsByType: state.mealCountsByType,
-    meals: [...state.meals, candidate],
-    sameDayRepetition:
-      state.sameDayRepetition +
-      (candidate !== null && currentDayRecipeIds.has(candidate.recipe.id)
-        ? 1
-        : 0),
-    tieBreaker:
-      state.tieBreaker +
-      (candidate === null
-        ? 0
-        : stableHash(`${state.meals.length}:${candidate.recipe.id}`)),
-    usedIngredients: state.usedIngredients,
-  };
-  if (mealType !== 'dinner') return proposed;
-
-  const macroScore = dayMacroScore(
-    proposed,
-    input,
-    Math.floor(state.meals.length / mealTypes.length),
-    1,
-  );
-  return {
-    ...proposed,
-    completedMacroGuardrail:
-      state.completedMacroGuardrail + macroScore.guardrail,
-    completedMacroPreference:
-      state.completedMacroPreference + macroScore.preference,
-  };
-}
-
-function commitMeal(
-  state: PlanState,
-  candidate: Candidate | null,
-  mealType: MealType,
-): PlanState {
-  if (candidate === null) return state;
-  const usedIngredients = new Set(state.usedIngredients);
-  for (const ingredient of candidate.ingredientKeys) {
-    usedIngredients.add(ingredient);
-  }
-  const mealCounts = new Map(state.mealCountsByType[mealType]);
-  mealCounts.set(
-    candidate.recipe.id,
-    (mealCounts.get(candidate.recipe.id) ?? 0) + 1,
-  );
-  const currentDayRecipeIds =
-    mealType === 'dinner'
-      ? state.currentDayRecipeIds
-      : new Set(state.currentDayRecipeIds).add(candidate.recipe.id);
-  return {
-    ...state,
-    currentDayRecipeIds,
-    lastMealByType: { ...state.lastMealByType, [mealType]: candidate },
-    mealCountsByType: {
-      ...state.mealCountsByType,
-      [mealType]: mealCounts,
-    },
-    usedIngredients,
-  };
-}
-
-function emptyState(): PlanState {
-  return {
-    breakfastLunchRepetition: 0,
-    completedMacroGuardrail: 0,
-    completedMacroPreference: 0,
-    currentDayRecipeIds: noRecipeIds,
-    dinnerRepetition: 0,
-    flavourRepetition: 0,
-    historyPenalty: 0,
-    ingredientReuse: 0,
-    lastMealByType: { breakfast: null, dinner: null, lunch: null },
-    mealCountsByType: {
-      breakfast: new Map(),
-      dinner: new Map(),
-      lunch: new Map(),
-    },
-    meals: [],
-    sameDayRepetition: 0,
-    tieBreaker: 0,
-    usedIngredients: new Set(),
-  };
+  const meals = [...state.meals];
+  meals[slotIndex] = meal;
+  return { meals };
 }
 
 function scoreState(
   state: PlanState,
   input: WeeklyPlanningInput,
 ): ReadonlyArray<number> {
-  const mealsIntoCurrentDay = state.meals.length % mealTypes.length;
-  let macroGuardrail = state.completedMacroGuardrail;
-  let macroPreference = state.completedMacroPreference;
-  if (mealsIntoCurrentDay > 0) {
-    const partialMacroScore = dayMacroScore(
-      state,
-      input,
-      Math.floor((state.meals.length - 1) / mealTypes.length),
-      partialDayShares[mealsIntoCurrentDay]!,
-    );
-    macroGuardrail += partialMacroScore.guardrail;
-    macroPreference += partialMacroScore.preference;
-  }
+  const macroScore = planMacroScore(state.meals, input);
+  const counts = {
+    breakfast: recipeCounts(state.meals, 'breakfast'),
+    dinner: recipeCounts(state.meals, 'dinner'),
+    lunch: recipeCounts(state.meals, 'lunch'),
+  };
   return [
-    roundScore(macroGuardrail),
-    state.sameDayRepetition,
-    state.dinnerRepetition,
-    state.breakfastLunchRepetition,
-    state.flavourRepetition,
-    state.historyPenalty,
-    roundScore(macroPreference),
-    -state.ingredientReuse,
-    state.tieBreaker,
+    roundScore(macroScore.guardrail),
+    sameDayRepetition(state.meals),
+    repeatedUses(counts.dinner, 1),
+    repeatedUses(counts.breakfast, variationTargets.breakfast.maximumUses) +
+      repeatedUses(counts.lunch, variationTargets.lunch.maximumUses),
+    flavourRepetition(state.meals),
+    historyPenalty(state.meals, input.recentDinnerRecipeIds),
+    roundScore(macroScore.preference),
+    -ingredientReuse(state.meals),
+    tieBreaker(state.meals),
   ];
 }
 
-function dayMacroScore(
-  state: PlanState,
+function planMacroScore(
+  meals: ReadonlyArray<Candidate | null | undefined>,
   input: WeeklyPlanningInput,
-  dayIndex: number,
-  targetShare: number,
 ): MacroScore {
-  const dayMeals = state.meals.slice(
-    dayIndex * mealTypes.length,
-    dayIndex * mealTypes.length + mealTypes.length,
-  );
-  return input.people.reduce(
-    (total, person) => {
-      const planned = sumPersonMacros(dayMeals, person.id);
-      const target = scaleMacros(
-        planningTarget(person.macroTargets, input.snackReserve),
-        targetShare,
+  let total: MacroScore = { guardrail: 0, preference: 0 };
+  for (let dayIndex = 0; dayIndex < daysPerWeek; dayIndex += 1) {
+    const dayMeals = meals.slice(
+      dayIndex * mealTypes.length,
+      (dayIndex + 1) * mealTypes.length,
+    );
+    const targetShare = dayMeals.reduce(
+      (sum, meal, mealIndex) =>
+        meal === undefined ? sum : sum + mealShares[mealTypes[mealIndex]!]!,
+      0,
+    );
+    if (targetShare === 0) continue;
+    for (const person of input.people) {
+      const score = evaluateMacros(
+        sumPersonMacros(dayMeals, person.id),
+        scaleMacros(
+          planningTarget(person.macroTargets, input.snackReserve),
+          targetShare,
+        ),
       );
-      const score = evaluateMacros(planned, target);
-      return {
+      total = {
         guardrail: total.guardrail + score.guardrail,
         preference: total.preference + score.preference,
       };
-    },
-    { guardrail: 0, preference: 0 },
+    }
+  }
+  return total;
+}
+
+function repeatedUses(
+  counts: ReadonlyMap<string, number>,
+  allowed: number,
+): number {
+  return [...counts.values()].reduce(
+    (total, count) => total + Math.max(0, count - allowed),
+    0,
   );
+}
+
+function sameDayRepetition(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+): number {
+  let repetitions = 0;
+  for (let dayIndex = 0; dayIndex < daysPerWeek; dayIndex += 1) {
+    const ids = meals
+      .slice(dayIndex * mealTypes.length, (dayIndex + 1) * mealTypes.length)
+      .flatMap((meal) =>
+        meal === null || meal === undefined ? [] : [meal.recipe.id],
+      );
+    repetitions += ids.length - new Set(ids).size;
+  }
+  return repetitions;
+}
+
+function flavourRepetition(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+): number {
+  let repetition = 0;
+  for (let mealIndex = 0; mealIndex < mealTypes.length; mealIndex += 1) {
+    let previous: Candidate | null = null;
+    for (let dayIndex = 0; dayIndex < daysPerWeek; dayIndex += 1) {
+      const meal = meals[dayIndex * mealTypes.length + mealIndex];
+      if (meal === undefined) {
+        previous = null;
+      } else if (meal !== null) {
+        if (previous !== null) repetition += mealSimilarity(previous, meal);
+        previous = meal;
+      }
+    }
+  }
+  return repetition;
+}
+
+function historyPenalty(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+  recentDinnerRecipeIds: ReadonlyArray<string>,
+): number {
+  const recent = new Set(recentDinnerRecipeIds);
+  return meals.reduce(
+    (total, meal, index) =>
+      meal !== null &&
+      meal !== undefined &&
+      mealTypes[index % mealTypes.length] === 'dinner' &&
+      recent.has(meal.recipe.id)
+        ? total + 1
+        : total,
+    0,
+  );
+}
+
+function ingredientReuse(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+): number {
+  const ingredients = meals.flatMap((meal) =>
+    meal === null || meal === undefined ? [] : meal.ingredientKeys,
+  );
+  return ingredients.length - new Set(ingredients).size;
+}
+
+function tieBreaker(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+): number {
+  return meals.reduce(
+    (total, meal, index) =>
+      meal === null || meal === undefined
+        ? total
+        : total + stableHash(`${index}:${meal.recipe.id}`),
+    0,
+  );
+}
+
+function recipeCounts(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+  mealType: MealType,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (
+    let index = mealTypes.indexOf(mealType);
+    index < meals.length;
+    index += mealTypes.length
+  ) {
+    const meal = meals[index];
+    if (meal !== null && meal !== undefined) {
+      counts.set(meal.recipe.id, (counts.get(meal.recipe.id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function countUnfilledSlots(
+  meals: ReadonlyArray<Candidate | null | undefined>,
+  mealType: MealType,
+): number {
+  let count = 0;
+  for (
+    let index = mealTypes.indexOf(mealType);
+    index < meals.length;
+    index += mealTypes.length
+  ) {
+    if (meals[index] === undefined) count += 1;
+  }
+  return count;
 }
 
 function evaluateMacros(
@@ -585,6 +720,7 @@ function safeRatio(actual: number, target: number): number {
 function buildDays(
   state: PlanState,
   input: WeeklyPlanningInput,
+  pinnedSlots: ReadonlySet<number>,
 ): ReadonlyArray<PlannedDay> {
   return Array.from({ length: daysPerWeek }, (_, dayIndex) => {
     const dayMeals = state.meals.slice(
@@ -603,6 +739,7 @@ function buildDays(
       slots: mealTypes.map((mealType, mealIndex) => ({
         meal: dayMeals[mealIndex]?.meal ?? null,
         mealType,
+        pinned: pinnedSlots.has(dayIndex * mealTypes.length + mealIndex),
       })),
     };
   });
@@ -702,11 +839,11 @@ function addVariationDiagnostics(
 }
 
 function sumPersonMacros(
-  meals: ReadonlyArray<Candidate | null>,
+  meals: ReadonlyArray<Candidate | null | undefined>,
   personId: string,
 ): RecipeNutrition {
   return meals.reduce<RecipeNutrition>((total, candidate) => {
-    if (candidate === null) return total;
+    if (candidate === null || candidate === undefined) return total;
     const servings = candidate.meal.portions.find(
       (portion) => portion.personId === personId,
     )?.servings;

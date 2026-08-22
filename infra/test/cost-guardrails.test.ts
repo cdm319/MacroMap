@@ -79,6 +79,7 @@ describe('approved infrastructure foundation', () => {
       'PUT /v1/recipes/{recipeId}/photos/{uploadId}',
       'DELETE /v1/recipes/{recipeId}/photos',
       'GET /v1/weekly-plans/{weekStart}',
+      'PATCH /v1/weekly-plans/{weekStart}',
       'POST /v1/weekly-plans/{weekStart}/generate',
     ]) {
       template.hasResourceProperties('AWS::ApiGatewayV2::Route', {

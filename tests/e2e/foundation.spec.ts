@@ -560,10 +560,15 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await page.route('https://api.example.test/v1/session', (route) =>
     route.fulfill({ contentType: 'application/json', json: householdSession }),
   );
-  await page.route('https://api.example.test/v1/recipes', (route) =>
+  const replacement = recipeSummary(
+    '00000000-0000-4000-8000-000000000202',
+    'Replacement dinner',
+    '2026-08-22T12:00:00.000Z',
+  );
+  await page.route('https://api.example.test/v1/recipes*', (route) =>
     route.fulfill({
       contentType: 'application/json',
-      json: { items: [], nextCursor: null },
+      json: { items: [replacement], nextCursor: null },
     }),
   );
 
@@ -598,6 +603,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
           recipeTitle: `${mealType} recipe`,
         },
         mealType,
+        pinned: false,
       })),
     })),
     diagnostics: [],
@@ -609,10 +615,36 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     weekStart,
   };
   let generated = false;
+  const changes: unknown[] = [];
   await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}`,
-    (route) =>
-      route.fulfill(
+    (route) => {
+      if (route.request().method() === 'PATCH') {
+        const change = route.request().postDataJSON() as {
+          action: 'replace-meal' | 'set-pin';
+          date: string;
+          mealType: 'breakfast' | 'lunch' | 'dinner';
+          pinned?: boolean;
+          recipeId?: string;
+        };
+        changes.push(change);
+        const day = plan.days.find(({ date }) => date === change.date)!;
+        const slot = day.slots.find(
+          ({ mealType }) => mealType === change.mealType,
+        )!;
+        if (change.action === 'set-pin') slot.pinned = change.pinned ?? false;
+        else {
+          slot.meal = {
+            ...slot.meal!,
+            recipeId: change.recipeId!,
+            recipeTitle: 'Replacement dinner',
+          };
+          slot.pinned = true;
+        }
+        plan.version += 1;
+        return route.fulfill({ contentType: 'application/json', json: plan });
+      }
+      return route.fulfill(
         generated
           ? { contentType: 'application/json', json: plan }
           : {
@@ -625,12 +657,15 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
               },
               status: 404,
             },
-      ),
+      );
+    },
   );
+  let generationBody: unknown;
   await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}/generate`,
     (route) => {
       generated = true;
+      generationBody = route.request().postDataJSON();
       expect(route.request().headers().authorization).toBe(
         'Bearer test-access-token',
       );
@@ -639,7 +674,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   );
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Plan' }).click();
+  await page.getByRole('button', { name: 'Plan', exact: true }).click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Your weekly map' }),
   ).toBeVisible();
@@ -651,6 +686,43 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     page.getByText('Chris 1 serving · Alex 0.75 servings').first(),
   ).toBeVisible();
   await expect(page.getByText('On target')).toHaveCount(14);
+
+  const mondayDinner = page
+    .locator('.plan-day')
+    .first()
+    .locator('.meal-slot')
+    .nth(2);
+  await mondayDinner
+    .getByRole('button', { name: 'Pin dinner recipe on Monday' })
+    .click();
+  await expect(
+    mondayDinner.getByRole('button', {
+      name: 'Unpin dinner recipe on Monday',
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Regenerate alternatives' }),
+  ).toBeVisible();
+
+  await mondayDinner
+    .getByRole('button', { name: 'Replace dinner recipe on Monday' })
+    .click();
+  await page
+    .getByRole('button', { name: /Replacement dinner.*Choose recipe/u })
+    .click();
+  await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
+  expect(changes).toEqual([
+    expect.objectContaining({ action: 'set-pin', pinned: true, version: 1 }),
+    expect.objectContaining({
+      action: 'replace-meal',
+      recipeId: replacement.id,
+      version: 2,
+    }),
+  ]);
+
+  await page.getByRole('button', { name: 'Regenerate alternatives' }).click();
+  expect(generationBody).toEqual({ preservePins: true, version: 3 });
+  await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
 });
 
 test('saves targets through the authenticated API', async ({ page }) => {

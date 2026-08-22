@@ -33,6 +33,13 @@ export type StoredWeeklyPlan = GeneratedWeeklyPlan & {
   readonly version: number;
 };
 
+export class WeeklyPlanVersionConflictError extends Error {
+  constructor() {
+    super('This draft changed in another browser. Refresh it and try again.');
+    this.name = 'WeeklyPlanVersionConflictError';
+  }
+}
+
 export interface WeeklyPlanRepository {
   find(
     subject: string,
@@ -45,6 +52,7 @@ export interface WeeklyPlanRepository {
   replace(
     subject: string,
     plan: GeneratedWeeklyPlan,
+    expectedVersion: number | undefined,
   ): Promise<StoredWeeklyPlan | undefined>;
 }
 
@@ -224,7 +232,7 @@ export function createDataApiWeeklyPlanRepository(
       };
     },
 
-    async replace(subject, plan) {
+    async replace(subject, plan, expectedVersion) {
       const now = new Date();
       const stored = await database.transaction(async (transaction) => {
         const [identity] = await transaction
@@ -245,6 +253,9 @@ export function createDataApiWeeklyPlanRepository(
         const id = existing?.id ?? randomUUID();
         const version = (existing?.version ?? 0) + 1;
         if (existing === undefined) {
+          if (expectedVersion !== undefined) {
+            throw new WeeklyPlanVersionConflictError();
+          }
           await transaction.insert(weeklyPlans).values({
             draft: plan,
             householdId: identity.householdId,
@@ -253,10 +264,22 @@ export function createDataApiWeeklyPlanRepository(
             weekStart: plan.weekStart,
           });
         } else {
-          await transaction
+          if (expectedVersion !== existing.version) {
+            throw new WeeklyPlanVersionConflictError();
+          }
+          const [updated] = await transaction
             .update(weeklyPlans)
             .set({ draft: plan, status: 'draft', updatedAt: now, version })
-            .where(eq(weeklyPlans.id, id));
+            .where(
+              and(
+                eq(weeklyPlans.id, id),
+                eq(weeklyPlans.version, expectedVersion),
+              ),
+            )
+            .returning({ id: weeklyPlans.id });
+          if (updated === undefined) {
+            throw new WeeklyPlanVersionConflictError();
+          }
         }
         return { id, version };
       });

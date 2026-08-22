@@ -26,9 +26,25 @@
   color: var(--color-muted);
 }
 
-.weekly-plan-heading .primary-button {
+.plan-heading-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.weekly-plan-heading .primary-button,
+.weekly-plan-heading .secondary-button {
   flex: none;
   margin: 0;
+}
+
+.plan-action-error {
+  margin: 0 0 1.5rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #d9a39b;
+  border-radius: 0.8rem;
+  background: #fff0ed;
+  color: #79352d;
 }
 
 .plan-state,
@@ -126,12 +142,51 @@
 }
 
 .meal-slot-label {
-  margin: 0 0 0.55rem;
+  margin: 0;
   color: var(--color-muted);
   font-size: 0.7rem;
   font-weight: 750;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+.meal-slot-heading {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+}
+
+.pin-button,
+.replace-meal-button {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.pin-button {
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+}
+
+.pin-button[aria-pressed='true'] {
+  background: #dce9c9;
+}
+
+.replace-meal-button {
+  margin-top: 0.8rem;
+  padding: 0;
+}
+
+.pin-button:disabled,
+.replace-meal-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
 .meal-slot h3,
@@ -220,6 +275,97 @@
   text-transform: capitalize;
 }
 
+.plan-dialog-backdrop {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(18 31 23 / 54%);
+}
+
+.plan-dialog {
+  width: min(100%, 36rem);
+  max-height: min(44rem, calc(100vh - 2rem));
+  overflow: auto;
+  padding: 1.5rem;
+  border-radius: 1.25rem;
+  background: var(--color-surface);
+  box-shadow: 0 1.5rem 5rem rgb(12 25 17 / 28%);
+}
+
+.plan-dialog > header {
+  display: flex;
+  gap: 1rem;
+  align-items: start;
+  justify-content: space-between;
+}
+
+.plan-dialog h2 {
+  margin: 0.25rem 0 1rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.8rem;
+  font-weight: 500;
+}
+
+.replacement-search {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.replacement-search span {
+  color: var(--color-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.replacement-search input {
+  width: 100%;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgb(35 67 50 / 22%);
+  border-radius: 0.7rem;
+  background: white;
+  font: inherit;
+}
+
+.replacement-recipes {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1rem 0;
+}
+
+.replacement-recipes button {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgb(35 67 50 / 14%);
+  border-radius: 0.75rem;
+  background: #f8f7f1;
+  color: var(--color-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.replacement-recipes button:hover {
+  border-color: rgb(35 67 50 / 34%);
+  background: #eff3e6;
+}
+
+.replacement-recipes button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.replacement-recipes small {
+  flex: none;
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
 @media (max-width: 70rem) {
   .plan-day {
     grid-template-columns: 8rem minmax(0, 1fr);
@@ -235,6 +381,10 @@
   .weekly-plan-heading {
     display: grid;
     align-items: start;
+  }
+
+  .plan-heading-actions {
+    flex-wrap: wrap;
   }
 
   .plan-day {

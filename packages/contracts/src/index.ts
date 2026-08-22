@@ -491,12 +491,43 @@ export const weeklyPlanDaySchema = z
           .object({
             meal: weeklyPlanMealSchema.nullable(),
             mealType: mealTypeSchema,
+            pinned: z.boolean().default(false),
           })
           .strict(),
       )
       .length(3),
   })
   .strict();
+
+export const weeklyPlanGenerateRequestSchema = z
+  .object({
+    preservePins: z.boolean().default(true),
+    version: z.number().int().positive().optional(),
+  })
+  .strict();
+
+const weeklyPlanMutationBase = {
+  date: localDateSchema,
+  mealType: mealTypeSchema,
+  version: z.number().int().positive(),
+};
+
+export const weeklyPlanMutationSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      ...weeklyPlanMutationBase,
+      action: z.literal('replace-meal'),
+      recipeId: opaqueIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...weeklyPlanMutationBase,
+      action: z.literal('set-pin'),
+      pinned: z.boolean(),
+    })
+    .strict(),
+]);
 
 export const weeklyPlanSchema = z
   .object({
@@ -554,3 +585,7 @@ export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type WeeklyPlan = z.infer<typeof weeklyPlanSchema>;
 export type WeeklyPlanDay = z.infer<typeof weeklyPlanDaySchema>;
 export type WeeklyPlanDiagnostic = z.infer<typeof weeklyPlanDiagnosticSchema>;
+export type WeeklyPlanGenerateRequest = z.infer<
+  typeof weeklyPlanGenerateRequestSchema
+>;
+export type WeeklyPlanMutation = z.infer<typeof weeklyPlanMutationSchema>;

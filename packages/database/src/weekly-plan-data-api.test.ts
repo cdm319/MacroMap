@@ -40,7 +40,7 @@ describe('Data API weekly plan repository', () => {
     );
 
     const plan = weeklyPlan();
-    const stored = await repository.replace('subject-1', plan);
+    const stored = await repository.replace('subject-1', plan, undefined);
 
     expect(stored).toMatchObject({ status: 'draft', version: 1 });
     expect(inserted).toHaveLength(1);
@@ -52,7 +52,11 @@ describe('Data API weekly plan repository', () => {
       [{ householdId: '00000000-0000-4000-8000-000000000001' }],
       [{ id: '00000000-0000-4000-8000-000000000401', version: 3 }],
     ];
-    const savePlan = vi.fn();
+    const savePlan = vi.fn(() => ({
+      returning: vi
+        .fn()
+        .mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000401' }]),
+    }));
     const transaction = {
       insert: vi.fn(),
       select: vi.fn(() => ({
@@ -76,7 +80,7 @@ describe('Data API weekly plan repository', () => {
       {} as RDSDataClient,
     );
 
-    const stored = await repository.replace('subject-1', weeklyPlan());
+    const stored = await repository.replace('subject-1', weeklyPlan(), 3);
 
     expect(stored).toMatchObject({
       id: '00000000-0000-4000-8000-000000000401',
@@ -84,6 +88,40 @@ describe('Data API weekly plan repository', () => {
     });
     expect(savePlan).toHaveBeenCalledOnce();
     expect(transaction.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale draft version before writing', async () => {
+    const selectResults: unknown[][] = [
+      [{ householdId: '00000000-0000-4000-8000-000000000001' }],
+      [{ id: '00000000-0000-4000-8000-000000000401', version: 3 }],
+    ];
+    const transaction = {
+      insert: vi.fn(),
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(async () => selectResults.shift()),
+        })),
+      })),
+      update: vi.fn(),
+    };
+    mocks.drizzle.mockReturnValue({
+      transaction: vi.fn(async (work: (value: typeof transaction) => unknown) =>
+        work(transaction),
+      ),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(
+      repository.replace('subject-1', weeklyPlan(), 2),
+    ).rejects.toThrow('changed in another browser');
+    expect(transaction.update).not.toHaveBeenCalled();
   });
 });
 
@@ -109,6 +147,7 @@ function weeklyPlan(): GeneratedWeeklyPlan {
           recipeTitle: 'Planning recipe',
         },
         mealType,
+        pinned: false,
       })),
     })),
     diagnostics: [],

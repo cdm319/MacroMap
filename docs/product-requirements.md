@@ -165,7 +165,7 @@ lunch, dinner, or recipes with no meal type.
 
 The weekly draft supports both:
 
-- Direct controls for portions and recipe replacement
+- Direct controls for portions, recipe replacement, and meal pins
 - A free-text conversational interface
 
 Instructions such as "less chicken this week" apply only to that week and do
@@ -180,8 +180,14 @@ When processing a change, the planner:
    required.
 5. Clearly reports any consequential changes.
 
-Meals do not need locking. Once a week is active, past meals are frozen while
-today's and future meals remain editable.
+A recipe can be pinned to its current day and meal slot. Regeneration preserves
+the pinned recipe and portions, counts them towards macros and variation, and
+changes only unpinned slots. Manual replacement automatically pins the new
+recipe. If pins make another planning objective impossible, pins win and the
+draft explains the shortfall. Starting over explicitly removes every pin.
+
+Pins apply only to the current draft. Once a week is active, past meals are
+frozen while today's and future meals remain editable.
 
 Drafts use the latest recipe data. Approval snapshots recipe instructions,
 nutrition, and quantities so later library edits cannot silently alter the
@@ -243,7 +249,6 @@ Integrated timers and offline operation are not required.
 - Preparation-time optimisation
 - Automatic weather awareness
 - Persistent conversational preferences
-- Meal locking
 - Automatically sourcing or inventing recipes
 - Native mobile applications
 - Push notifications

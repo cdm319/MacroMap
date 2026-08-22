@@ -2,12 +2,24 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
-import { weeklyPlanSchema } from '@macromap/contracts';
-import type {
-  WeeklyPlanContext,
-  WeeklyPlanRepository,
+import {
+  weeklyPlanGenerateRequestSchema,
+  weeklyPlanMutationSchema,
+  weeklyPlanSchema,
+  type WeeklyPlanMutation,
+} from '@macromap/contracts';
+import {
+  WeeklyPlanVersionConflictError,
+  type WeeklyPlanContext,
+  type WeeklyPlanRepository,
 } from '@macromap/database';
-import { generateWeeklyPlan } from '@macromap/domain';
+import {
+  generateWeeklyPlan,
+  replaceWeeklyPlanMeal,
+  setWeeklyPlanMealPinned,
+  type FixedPlanningSlot,
+  type GeneratedWeeklyPlan,
+} from '@macromap/domain';
 import { databaseErrorResponse, errorResponse, jsonResponse } from './http.js';
 
 export async function handleWeeklyPlanRequest(
@@ -29,8 +41,11 @@ export async function handleWeeklyPlanRequest(
   if (event.routeKey === 'GET /v1/weekly-plans/{weekStart}') {
     return getPlan(repository, subject, weekStart, requestId);
   }
+  if (event.routeKey === 'PATCH /v1/weekly-plans/{weekStart}') {
+    return mutatePlan(repository, event, subject, weekStart, requestId);
+  }
   if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/generate') {
-    return generatePlan(repository, subject, weekStart, requestId);
+    return generatePlan(repository, event, subject, weekStart, requestId);
   }
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
 }
@@ -64,11 +79,19 @@ async function getPlan(
 
 async function generatePlan(
   repository: WeeklyPlanRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
   subject: string,
   weekStart: string,
   requestId: string,
 ): Promise<APIGatewayProxyStructuredResultV2> {
+  const request = weeklyPlanGenerateRequestSchema.safeParse(
+    parseBody(event.body),
+  );
+  if (!request.success) return invalidPlanChange(requestId);
+
   try {
+    const current = await repository.find(subject, weekStart);
+    assertDraftVersion(current, request.data.version);
     const context = await repository.loadContext(subject, weekStart);
     if (context === undefined) {
       return errorResponse(
@@ -90,10 +113,18 @@ async function generatePlan(
 
     const plan = generateWeeklyPlan({
       ...context,
+      fixedSlots:
+        request.data.preservePins && current !== undefined
+          ? pinnedSlots(current)
+          : [],
       people,
       weekStart,
     });
-    const stored = await repository.replace(subject, plan);
+    const stored = await repository.replace(
+      subject,
+      plan,
+      request.data.version,
+    );
     if (stored === undefined) {
       return errorResponse(
         403,
@@ -104,6 +135,17 @@ async function generatePlan(
     }
     return validatedPlanResponse(stored, requestId);
   } catch (error) {
+    if (error instanceof WeeklyPlanVersionConflictError) {
+      return versionConflict(requestId);
+    }
+    if (error instanceof RangeError) {
+      return errorResponse(
+        422,
+        'PLAN_CHANGE_INVALID',
+        error.message,
+        requestId,
+      );
+    }
     return databaseErrorResponse(
       error,
       'weekly_plan_generation_failed',
@@ -111,6 +153,162 @@ async function generatePlan(
       'MacroMap could not generate this weekly plan.',
     );
   }
+}
+
+async function mutatePlan(
+  repository: WeeklyPlanRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  subject: string,
+  weekStart: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const request = weeklyPlanMutationSchema.safeParse(parseBody(event.body));
+  if (!request.success) return invalidPlanChange(requestId);
+
+  try {
+    const current = await repository.find(subject, weekStart);
+    if (current === undefined) {
+      return errorResponse(
+        404,
+        'PLAN_NOT_FOUND',
+        'No draft has been generated for this week yet.',
+        requestId,
+      );
+    }
+    assertDraftVersion(current, request.data.version);
+    const plan =
+      request.data.action === 'set-pin'
+        ? setWeeklyPlanMealPinned(current, request.data)
+        : await replaceMeal(
+            repository,
+            subject,
+            weekStart,
+            current,
+            request.data,
+          );
+    const stored = await repository.replace(
+      subject,
+      plan,
+      request.data.version,
+    );
+    return stored === undefined
+      ? errorResponse(
+          403,
+          'ACCOUNT_NOT_BOOTSTRAPPED',
+          'This account has not been connected to MacroMap yet.',
+          requestId,
+        )
+      : validatedPlanResponse(stored, requestId);
+  } catch (error) {
+    if (error instanceof WeeklyPlanVersionConflictError) {
+      return versionConflict(requestId);
+    }
+    if (error instanceof RangeError) {
+      return errorResponse(
+        422,
+        'PLAN_CHANGE_INVALID',
+        error.message,
+        requestId,
+      );
+    }
+    return databaseErrorResponse(
+      error,
+      'weekly_plan_update_failed',
+      requestId,
+      'MacroMap could not update this weekly plan.',
+    );
+  }
+}
+
+async function replaceMeal(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  weekStart: string,
+  current: GeneratedWeeklyPlan,
+  request: Extract<WeeklyPlanMutation, { action: 'replace-meal' }>,
+): Promise<GeneratedWeeklyPlan> {
+  const context = await repository.loadContext(subject, weekStart);
+  if (context === undefined) {
+    throw new RangeError(
+      'This account has not been connected to MacroMap yet.',
+    );
+  }
+  const people = context.people.filter(hasMacroTargets);
+  if (people.length !== context.people.length) {
+    throw new RangeError(
+      'Set macro targets for every profile before changing this plan.',
+    );
+  }
+  return replaceWeeklyPlanMeal(
+    { ...context, people, weekStart },
+    current,
+    request,
+  );
+}
+
+function pinnedSlots(plan: GeneratedWeeklyPlan): FixedPlanningSlot[] {
+  return plan.days.flatMap((day) =>
+    day.slots.flatMap((slot) =>
+      slot.pinned
+        ? [
+            {
+              date: day.date,
+              meal: slot.meal,
+              mealType: slot.mealType,
+              pinned: true,
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
+function assertDraftVersion(
+  plan:
+    | { readonly status: 'approved' | 'draft'; readonly version: number }
+    | undefined,
+  expectedVersion: number | undefined,
+): void {
+  if (plan === undefined) {
+    if (expectedVersion !== undefined)
+      throw new WeeklyPlanVersionConflictError();
+    return;
+  }
+  if (plan.status !== 'draft') {
+    throw new RangeError('Only the current draft can be changed.');
+  }
+  if (plan.version !== expectedVersion) {
+    throw new WeeklyPlanVersionConflictError();
+  }
+}
+
+function parseBody(body: string | undefined): unknown {
+  if (body === undefined || body.trim() === '') return {};
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+function invalidPlanChange(
+  requestId: string,
+): APIGatewayProxyStructuredResultV2 {
+  return errorResponse(
+    400,
+    'VALIDATION_FAILED',
+    'Choose a valid weekly-plan change.',
+    requestId,
+  );
+}
+
+function versionConflict(requestId: string): APIGatewayProxyStructuredResultV2 {
+  return errorResponse(
+    409,
+    'PLAN_VERSION_CONFLICT',
+    'This draft changed in another browser. Refresh it and try again.',
+    requestId,
+  );
 }
 
 function hasMacroTargets(

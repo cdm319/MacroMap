@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   generateWeeklyPlan,
+  replaceWeeklyPlanMeal,
+  setWeeklyPlanMealPinned,
   type PlanningRecipe,
   type WeeklyPlanningInput,
 } from './planner.js';
@@ -371,6 +373,165 @@ describe('weekly planner', () => {
         'LOW_CONFIDENCE_NUTRITION',
       ]),
     );
+  });
+
+  it('plans every unpinned slot around a future pinned meal', () => {
+    const pinnedRecipe = recipe(
+      90,
+      'Pinned Sunday dinner',
+      'dinner',
+      dinnerNutrition,
+      { mealTypes: ['breakfast', 'lunch', 'dinner'] },
+    );
+    const recipes = [
+      pinnedRecipe,
+      ...Array.from({ length: 4 }, (_, index) =>
+        recipe(
+          index + 100,
+          `Breakfast ${index + 1}`,
+          'breakfast',
+          breakfast.nutrition,
+        ),
+      ),
+      ...Array.from({ length: 5 }, (_, index) =>
+        recipe(index + 110, `Lunch ${index + 1}`, 'lunch', lunch.nutrition),
+      ),
+      ...Array.from({ length: 5 }, (_, index) =>
+        recipe(index + 120, `Dinner ${index + 1}`, 'dinner', dinnerNutrition),
+      ),
+    ];
+    const fixedMeal = {
+      batchServings: 1.75,
+      portions: [
+        { personId: people[0].id, servings: 1 },
+        { personId: people[1].id, servings: 0.75 },
+      ],
+      recipeId: pinnedRecipe.id,
+      recipeTitle: pinnedRecipe.title,
+    };
+    const input = {
+      ...planningInput(recipes),
+      fixedSlots: [
+        {
+          date: '2026-08-30',
+          meal: fixedMeal,
+          mealType: 'dinner' as const,
+          pinned: true,
+        },
+      ],
+    };
+
+    const plan = generateWeeklyPlan(input);
+    const reordered = generateWeeklyPlan({
+      ...input,
+      recipes: [...recipes].reverse(),
+    });
+    const sunday = plan.days[6]!;
+
+    expect(reordered).toEqual(plan);
+    expect(sunday.slots[2]).toEqual({
+      meal: fixedMeal,
+      mealType: 'dinner',
+      pinned: true,
+    });
+    expect(
+      sunday.slots
+        .slice(0, 2)
+        .every(({ meal }) => meal?.recipeId !== pinnedRecipe.id),
+    ).toBe(true);
+  });
+
+  it('keeps conflicting pins and reports the resulting repetition', () => {
+    const pinnedRecipe = recipe(91, 'Pinned dinner', 'dinner', dinnerNutrition);
+    const fixedMeal = {
+      batchServings: 1.75,
+      portions: [
+        { personId: people[0].id, servings: 1 },
+        { personId: people[1].id, servings: 0.75 },
+      ],
+      recipeId: pinnedRecipe.id,
+      recipeTitle: pinnedRecipe.title,
+    };
+    const plan = generateWeeklyPlan({
+      ...planningInput([
+        breakfast,
+        lunch,
+        pinnedRecipe,
+        ...Array.from({ length: 5 }, (_, index) =>
+          recipe(index + 130, `Dinner ${index + 1}`, 'dinner', dinnerNutrition),
+        ),
+      ]),
+      fixedSlots: ['2026-08-24', '2026-08-25', '2026-08-26'].map((date) => ({
+        date,
+        meal: fixedMeal,
+        mealType: 'dinner' as const,
+        pinned: true,
+      })),
+    });
+
+    expect(
+      plan.days.slice(0, 3).map(({ slots }) => slots[2]?.meal?.recipeId),
+    ).toEqual([pinnedRecipe.id, pinnedRecipe.id, pinnedRecipe.id]);
+    expect(plan.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'DINNER_REPEATED' }),
+    );
+  });
+
+  it('replaces and pins exactly one meal', () => {
+    const replacement = recipe(
+      95,
+      'Replacement lunch',
+      'lunch',
+      lunch.nutrition,
+    );
+    const input = planningInput([
+      breakfast,
+      lunch,
+      replacement,
+      ...Array.from({ length: 5 }, (_, index) =>
+        recipe(index + 10, `Dinner ${index + 1}`, 'dinner', dinnerNutrition),
+      ),
+    ]);
+    const original = generateWeeklyPlan(input);
+
+    const revised = replaceWeeklyPlanMeal(input, original, {
+      date: '2026-08-24',
+      mealType: 'lunch',
+      recipeId: replacement.id,
+    });
+
+    expect(revised.days[0]?.slots[1]).toMatchObject({
+      meal: { recipeId: replacement.id },
+      pinned: true,
+    });
+    expect(
+      revised.days.flatMap(({ slots }) => slots).filter((slot) => slot.pinned),
+    ).toHaveLength(1);
+    expect(revised.days.slice(1)).toEqual(original.days.slice(1));
+    expect(revised.days[0]?.slots[0]).toEqual(original.days[0]?.slots[0]);
+    expect(revised.days[0]?.slots[2]).toEqual(original.days[0]?.slots[2]);
+  });
+
+  it('toggles a pin without changing the planned meal', () => {
+    const plan = generateWeeklyPlan(
+      planningInput([
+        breakfast,
+        lunch,
+        recipe(10, 'Dinner', 'dinner', dinnerNutrition),
+      ]),
+    );
+
+    const pinned = setWeeklyPlanMealPinned(plan, {
+      date: '2026-08-24',
+      mealType: 'dinner',
+      pinned: true,
+    });
+
+    expect(pinned.days[0]?.slots[2]).toEqual({
+      ...plan.days[0]?.slots[2],
+      pinned: true,
+    });
+    expect(pinned.days[0]?.macros).toEqual(plan.days[0]?.macros);
   });
 
   it('rejects a week that does not start on Monday', () => {

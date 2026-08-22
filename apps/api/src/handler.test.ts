@@ -125,6 +125,84 @@ function event(
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
 }
 
+const plannerTarget = {
+  carbsGrams: 200,
+  fatGrams: 80,
+  kcal: 2_000,
+  proteinGrams: 180,
+};
+
+function planningRecipe(
+  id: string,
+  title: string,
+  mealTypes: ReadonlyArray<'breakfast' | 'lunch' | 'dinner'> = [
+    'breakfast',
+    'lunch',
+    'dinner',
+  ],
+) {
+  return {
+    id,
+    ingredients: [title],
+    mealTypes,
+    nutrition: {
+      carbsGrams: 50,
+      fatGrams: 20,
+      kcal: 500,
+      proteinGrams: 45,
+    },
+    nutritionConfidence: 'high' as const,
+    tags: { cuisines: [], flavours: [], proteins: [] },
+    title,
+  };
+}
+
+function planningContext(
+  recipes = [
+    planningRecipe('00000000-0000-4000-8000-000000000201', 'Planning recipe'),
+  ],
+) {
+  return {
+    people: session.people.map((person) => ({
+      displayName: person.displayName,
+      id: person.id,
+      macroTargets: plannerTarget,
+    })),
+    recentDinnerRecipeIds: [],
+    recipes,
+    snackReserve: 0.15,
+  };
+}
+
+function storedWeeklyPlan(recipeId = '00000000-0000-4000-8000-000000000201') {
+  return {
+    days: Array.from({ length: 7 }, (_, day) => ({
+      date: `2026-08-${String(24 + day).padStart(2, '0')}`,
+      macros: [],
+      slots: (['breakfast', 'lunch', 'dinner'] as const).map((mealType) => ({
+        meal: {
+          batchServings: 1.75,
+          portions: [
+            { personId: session.people[0].id, servings: 1 },
+            { personId: session.people[1].id, servings: 0.75 },
+          ],
+          recipeId,
+          recipeTitle: 'Planning recipe',
+        },
+        mealType,
+        pinned: false,
+      })),
+    })),
+    diagnostics: [],
+    generatedAt: '2026-08-21T12:00:00.000Z',
+    id: '00000000-0000-4000-8000-000000000401',
+    seed: '2026-08-24',
+    status: 'draft' as const,
+    version: 1,
+    weekStart: '2026-08-24',
+  };
+}
+
 describe('authenticated household API', () => {
   it('loads the household from the validated Cognito subject', async () => {
     const repository = createRepository();
@@ -343,6 +421,7 @@ describe('authenticated household API', () => {
     expect(replace).toHaveBeenCalledWith(
       'subject-1',
       expect.objectContaining({ seed: '2026-08-24', weekStart: '2026-08-24' }),
+      undefined,
     );
     expect(JSON.parse(response.body ?? '{}')).toMatchObject({
       status: 'draft',
@@ -396,6 +475,7 @@ describe('authenticated household API', () => {
         slots: (['breakfast', 'lunch', 'dinner'] as const).map((mealType) => ({
           meal: null,
           mealType,
+          pinned: false,
         })),
       })),
       diagnostics: [],
@@ -419,6 +499,185 @@ describe('authenticated household API', () => {
 
     expect(find).toHaveBeenCalledWith('subject-1', '2026-08-24');
     expect(response.statusCode).toBe(200);
+  });
+
+  it('pins one meal using the current draft version', async () => {
+    const current = storedWeeklyPlan();
+    const replace = vi.fn(async (_subject, plan) => ({
+      ...plan,
+      generatedAt: '2026-08-22T12:00:00.000Z',
+      id: current.id,
+      status: 'draft' as const,
+      version: 2,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      { find: vi.fn().mockResolvedValue(current), replace },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/weekly-plans/{weekStart}', {
+        body: {
+          action: 'set-pin',
+          date: '2026-08-24',
+          mealType: 'dinner',
+          pinned: true,
+          version: 1,
+        },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(replace).toHaveBeenCalledWith(
+      'subject-1',
+      expect.objectContaining({
+        days: expect.arrayContaining([
+          expect.objectContaining({
+            slots: expect.arrayContaining([
+              expect.objectContaining({ mealType: 'dinner', pinned: true }),
+            ]),
+          }),
+        ]),
+      }),
+      1,
+    );
+  });
+
+  it('replaces one meal, pins it, and leaves the other slots unchanged', async () => {
+    const current = storedWeeklyPlan();
+    const replacementId = '00000000-0000-4000-8000-000000000202';
+    const replace = vi.fn(async (_subject, plan) => ({
+      ...plan,
+      generatedAt: '2026-08-22T12:00:00.000Z',
+      id: current.id,
+      status: 'draft' as const,
+      version: 2,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        find: vi.fn().mockResolvedValue(current),
+        loadContext: vi
+          .fn()
+          .mockResolvedValue(
+            planningContext([
+              planningRecipe(
+                '00000000-0000-4000-8000-000000000201',
+                'Planning recipe',
+              ),
+              planningRecipe(replacementId, 'Replacement lunch', ['lunch']),
+            ]),
+          ),
+        replace,
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/weekly-plans/{weekStart}', {
+        body: {
+          action: 'replace-meal',
+          date: '2026-08-24',
+          mealType: 'lunch',
+          recipeId: replacementId,
+          version: 1,
+        },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+    const saved = replace.mock.calls[0]![1] as ReturnType<
+      typeof storedWeeklyPlan
+    >;
+
+    expect(response.statusCode).toBe(200);
+    expect(saved.days[0]!.slots[1]).toMatchObject({
+      meal: { recipeId: replacementId },
+      pinned: true,
+    });
+    expect(saved.days[0]!.slots[0]).toEqual(current.days[0]?.slots[0]);
+    expect(saved.days.slice(1).map(({ slots }) => slots)).toEqual(
+      current.days.slice(1).map(({ slots }) => slots),
+    );
+  });
+
+  it('regenerates alternatives without moving a pinned meal', async () => {
+    const current = storedWeeklyPlan();
+    current.days[6]!.slots[2]!.pinned = true;
+    const replace = vi.fn(async (_subject, plan) => ({
+      ...plan,
+      generatedAt: '2026-08-22T12:00:00.000Z',
+      id: current.id,
+      status: 'draft' as const,
+      version: 2,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        find: vi.fn().mockResolvedValue(current),
+        loadContext: vi.fn().mockResolvedValue(planningContext()),
+        replace,
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('POST /v1/weekly-plans/{weekStart}/generate', {
+        body: { preservePins: true, version: 1 },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+    const saved = replace.mock.calls[0]![1] as ReturnType<
+      typeof storedWeeklyPlan
+    >;
+
+    expect(response.statusCode).toBe(200);
+    expect(saved.days[6]!.slots[2]).toEqual(current.days[6]?.slots[2]);
+  });
+
+  it('rejects a stale weekly draft change', async () => {
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      { find: vi.fn().mockResolvedValue(storedWeeklyPlan()) },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/weekly-plans/{weekStart}', {
+        body: {
+          action: 'set-pin',
+          date: '2026-08-24',
+          mealType: 'dinner',
+          pinned: true,
+          version: 9,
+        },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(409);
+    expect(repository.plans.replace).not.toHaveBeenCalled();
   });
 
   it('lists recipes for the authenticated subject', async () => {

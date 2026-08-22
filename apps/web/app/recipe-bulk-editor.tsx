@@ -17,6 +17,7 @@ interface RecipeBulkEditorProps {
   readonly onApply: (
     change: Pick<RecipeMealTypeBulkUpdate, 'add' | 'remove'>,
   ) => void;
+  readonly onClearAll: () => void;
   readonly onLayoutChange: (layout: 'list' | 'tiles') => void;
   readonly onToggleAllShown: () => void;
   readonly saving: boolean;
@@ -27,6 +28,7 @@ export function RecipeBulkEditor({
   allShownSelected,
   layout,
   onApply,
+  onClearAll,
   onLayoutChange,
   onToggleAllShown,
   saving,
@@ -63,6 +65,11 @@ export function RecipeBulkEditor({
         >
           {allShownSelected ? 'Clear shown' : 'Select all shown'}
         </button>
+        {selectedCount > 0 ? (
+          <button className="text-button" onClick={onClearAll} type="button">
+            Clear all
+          </button>
+        ) : null}
         <div
           aria-label="Recipe layout"
           className="bulk-layout-toggle"

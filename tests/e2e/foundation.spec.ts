@@ -481,20 +481,43 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
       for (const item of items) item.mealTypes = ['breakfast'];
       return route.fulfill({ status: 204 });
     }
+    const url = new URL(route.request().url());
+    const filtered =
+      url.searchParams.get('search') === 'apple' ? [items[1]] : items;
+    const visible =
+      url.searchParams.get('sort') === 'title'
+        ? [...filtered].sort((left, right) =>
+            left.title.localeCompare(right.title),
+          )
+        : filtered;
     return route.fulfill({
       contentType: 'application/json',
-      json: { items, nextCursor: null },
+      json: { items: visible, nextCursor: null },
     });
   });
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Bulk edit' }).click();
+  await expect(page.getByLabel('Sort by')).toHaveValue('title');
   await expect(page.locator('.recipe-grid')).toHaveClass(/recipe-grid--list/u);
   await page.getByRole('button', { name: 'Tiles' }).click();
   await expect(page.locator('.recipe-grid')).not.toHaveClass(
     /recipe-grid--list/u,
   );
   await page.getByRole('button', { name: 'List' }).click();
+  await page.getByRole('button', { name: /Weeknight noodles/u }).click();
+  await page.getByLabel('Search recipes').fill('apple');
+  await expect(page.locator('.recipe-card h2')).toHaveText(['Apple crumble']);
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Select all shown' }).click();
+  await expect(page.getByText('2 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page.getByText('0 selected')).toBeVisible();
+  await page.getByLabel('Search recipes').fill('');
+  await expect(page.locator('.recipe-card h2')).toHaveText([
+    'Apple crumble',
+    'Weeknight noodles',
+  ]);
   await page.getByRole('button', { name: 'Select all shown' }).click();
   await page.getByLabel('Breakfast bulk action').selectOption('add');
   await page.getByLabel('Dinner bulk action').selectOption('remove');
@@ -503,7 +526,7 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
   await expect(page.getByText('Updated 2 recipes.')).toBeVisible();
   expect(update).toEqual({
     add: ['breakfast'],
-    recipeIds: items.map(({ id }) => id),
+    recipeIds: [items[1].id, items[0].id],
     remove: ['dinner'],
   });
   await expect(page.locator('.recipe-tags')).toHaveText([

@@ -341,6 +341,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
               } else {
                 setBulkLayout('list');
                 setSelectedRecipeIds(new Set());
+                setSort('title');
               }
             }}
           >
@@ -372,7 +373,6 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
             maxLength={100}
             onChange={(event) => {
               setMessage(undefined);
-              if (bulkEditing) setSelectedRecipeIds(new Set());
               setSearch(event.target.value);
             }}
             placeholder="Search by title or ingredient"
@@ -385,7 +385,6 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
           <select
             onChange={(event) => {
               setMessage(undefined);
-              if (bulkEditing) setSelectedRecipeIds(new Set());
               setSort(event.target.value as RecipeListSort);
             }}
             value={sort}
@@ -401,6 +400,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
           allShownSelected={allShownSelected}
           layout={bulkLayout}
           onApply={(change) => void applyBulkMealTypes(change)}
+          onClearAll={() => setSelectedRecipeIds(new Set())}
           onLayoutChange={setBulkLayout}
           onToggleAllShown={toggleAllShown}
           saving={bulkSaving}

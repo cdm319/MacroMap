@@ -126,7 +126,8 @@ ingredient names. It sorts by recent update by default and can be changed to
 title A-Z. Search and sorting apply to the complete saved collection. The user
 can also select currently shown recipes and add or remove their breakfast,
 lunch, and dinner tags together. Bulk editing opens in a compact list that can
-be switched back to recipe tiles.
+be switched back to recipe tiles, defaults to title order, and retains the
+selection while the user searches or changes sorting.
 
 ## Nutrition estimation
 

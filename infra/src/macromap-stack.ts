@@ -185,6 +185,7 @@ export class MacroMapStack extends Stack {
         allowMethods: [
           CorsHttpMethod.DELETE,
           CorsHttpMethod.GET,
+          CorsHttpMethod.PATCH,
           CorsHttpMethod.POST,
           CorsHttpMethod.PUT,
         ],
@@ -241,6 +242,15 @@ export class MacroMapStack extends Stack {
       ),
       methods: [HttpMethod.GET],
       path: '/v1/recipes',
+    });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
+        'RecipeMealTypesIntegration',
+        sessionFunction,
+      ),
+      methods: [HttpMethod.PATCH],
+      path: '/v1/recipes/meal-types',
     });
     api.addRoutes({
       authorizer,

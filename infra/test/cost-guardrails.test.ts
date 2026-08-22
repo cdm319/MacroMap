@@ -71,6 +71,7 @@ describe('approved infrastructure foundation', () => {
     });
     for (const routeKey of [
       'GET /v1/recipes',
+      'PATCH /v1/recipes/meal-types',
       'GET /v1/recipes/{recipeId}',
       'PUT /v1/recipes/{recipeId}',
       'DELETE /v1/recipes/{recipeId}',

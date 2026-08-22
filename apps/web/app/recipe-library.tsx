@@ -1,9 +1,11 @@
 'use client';
 
 import type {
+  MealType,
   Recipe,
   RecipeInput,
   RecipeListSort,
+  RecipeMealTypeBulkUpdate,
   RecipeSummary,
 } from '@macromap/contracts';
 import {
@@ -14,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CookingMode } from './cooking-mode';
 import {
   archiveRecipe,
+  bulkUpdateRecipeMealTypes,
   deleteRecipePhoto,
   getRecipe,
   listRecipes,
@@ -23,6 +26,7 @@ import {
   validateRecipePhoto,
   type RecipeApiConfig,
 } from './recipe-api';
+import { RecipeBulkEditor } from './recipe-bulk-editor';
 import { RecipeForm } from './recipe-form';
 import { RecipeImportView } from './recipe-import';
 import { RecipePhoto } from './recipe-photo';
@@ -51,6 +55,10 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
   const [sort, setSort] = useState<RecipeListSort>('updated');
   const [refresh, setRefresh] = useState(0);
   const [loadedQuery, setLoadedQuery] = useState<string>();
+  const [selectedRecipeIds, setSelectedRecipeIds] =
+    useState<Set<string> | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkLayout, setBulkLayout] = useState<'list' | 'tiles'>('list');
   const queryKey = `${sort}\0${searchQuery}`;
 
   useEffect(() => {
@@ -93,6 +101,11 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
     [api, localRecipes, recipes, search, sort],
   );
   const hasSearch = (api === undefined ? search.trim() : searchQuery) !== '';
+  const bulkEditing = selectedRecipeIds !== null;
+  const allShownSelected =
+    bulkEditing &&
+    visibleRecipes.length > 0 &&
+    visibleRecipes.every(({ id }) => selectedRecipeIds.has(id));
 
   async function loadMore(): Promise<void> {
     if (api === undefined || nextCursor === null) return;
@@ -124,6 +137,55 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
       setView({ kind: 'view', recipe });
     } catch (error) {
       setMessage(messageFrom(error));
+    }
+  }
+
+  function toggleRecipeSelection(recipeId: string): void {
+    setSelectedRecipeIds((current) => {
+      if (current === null) return current;
+      const selected = new Set(current);
+      if (selected.has(recipeId)) selected.delete(recipeId);
+      else selected.add(recipeId);
+      return selected;
+    });
+  }
+
+  function toggleAllShown(): void {
+    setSelectedRecipeIds((current) => {
+      if (current === null) return current;
+      const selected = new Set(current);
+      for (const { id } of visibleRecipes) {
+        if (allShownSelected) selected.delete(id);
+        else selected.add(id);
+      }
+      return selected;
+    });
+  }
+
+  async function applyBulkMealTypes(
+    change: Pick<RecipeMealTypeBulkUpdate, 'add' | 'remove'>,
+  ): Promise<void> {
+    if (selectedRecipeIds === null || selectedRecipeIds.size === 0) return;
+    const recipeIds = [...selectedRecipeIds];
+    setBulkSaving(true);
+    setMessage(undefined);
+    try {
+      if (api !== undefined) {
+        await bulkUpdateRecipeMealTypes(api, { ...change, recipeIds });
+      }
+      const update = <T extends Recipe | RecipeSummary>(recipe: T): T =>
+        recipeIds.includes(recipe.id)
+          ? applyMealTypeChanges(recipe, change)
+          : recipe;
+      setLocalRecipes((current) => current.map(update));
+      setRecipes((current) => current.map(update));
+      if (api !== undefined) setRefresh((current) => current + 1);
+      setSelectedRecipeIds(null);
+      setMessage(`Updated ${recipeIds.length} recipes.`);
+    } catch (error) {
+      setMessage(messageFrom(error));
+    } finally {
+      setBulkSaving(false);
     }
   }
 
@@ -272,16 +334,34 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
         <div className="library-actions">
           <button
             className="secondary-button"
-            onClick={() => setView({ kind: 'import' })}
+            onClick={() => {
+              setMessage(undefined);
+              if (bulkEditing) {
+                setSelectedRecipeIds(null);
+              } else {
+                setBulkLayout('list');
+                setSelectedRecipeIds(new Set());
+              }
+            }}
           >
-            Import recipe
+            {bulkEditing ? 'Cancel bulk edit' : 'Bulk edit'}
           </button>
-          <button
-            className="primary-button"
-            onClick={() => setView({ kind: 'new' })}
-          >
-            Add recipe
-          </button>
+          {bulkEditing ? null : (
+            <>
+              <button
+                className="secondary-button"
+                onClick={() => setView({ kind: 'import' })}
+              >
+                Import recipe
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => setView({ kind: 'new' })}
+              >
+                Add recipe
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -292,6 +372,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
             maxLength={100}
             onChange={(event) => {
               setMessage(undefined);
+              if (bulkEditing) setSelectedRecipeIds(new Set());
               setSearch(event.target.value);
             }}
             placeholder="Search by title or ingredient"
@@ -304,6 +385,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
           <select
             onChange={(event) => {
               setMessage(undefined);
+              if (bulkEditing) setSelectedRecipeIds(new Set());
               setSort(event.target.value as RecipeListSort);
             }}
             value={sort}
@@ -313,6 +395,18 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
           </select>
         </label>
       </div>
+
+      {bulkEditing && visibleRecipes.length > 0 ? (
+        <RecipeBulkEditor
+          allShownSelected={allShownSelected}
+          layout={bulkLayout}
+          onApply={(change) => void applyBulkMealTypes(change)}
+          onLayoutChange={setBulkLayout}
+          onToggleAllShown={toggleAllShown}
+          saving={bulkSaving}
+          selectedCount={selectedRecipeIds.size}
+        />
+      ) : null}
 
       {message === undefined ? null : (
         <p className="notice" role="alert">
@@ -338,13 +432,29 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
           ) : null}
         </div>
       ) : (
-        <div className="recipe-grid">
+        <div
+          className={`recipe-grid${
+            bulkEditing && bulkLayout === 'list' ? ' recipe-grid--list' : ''
+          }`}
+        >
           {visibleRecipes.map((recipe) => (
             <button
+              aria-pressed={
+                bulkEditing ? selectedRecipeIds.has(recipe.id) : undefined
+              }
               className="recipe-card"
               key={recipe.id}
-              onClick={() => openRecipe(recipe)}
+              onClick={() =>
+                bulkEditing
+                  ? toggleRecipeSelection(recipe.id)
+                  : openRecipe(recipe)
+              }
             >
+              {bulkEditing ? (
+                <span className="recipe-card-selection">
+                  {selectedRecipeIds.has(recipe.id) ? 'Selected' : 'Select'}
+                </span>
+              ) : null}
               <RecipePhoto
                 alt=""
                 className="recipe-card-photo"
@@ -404,6 +514,30 @@ function findLocalRecipes(
         : right.updatedAt.localeCompare(left.updatedAt) ||
           right.id.localeCompare(left.id),
     );
+}
+
+const mealTypeOrder: ReadonlyArray<MealType> = ['breakfast', 'lunch', 'dinner'];
+
+function applyMealTypeChanges<T extends Recipe | RecipeSummary>(
+  recipe: T,
+  change: Pick<RecipeMealTypeBulkUpdate, 'add' | 'remove'>,
+): T {
+  const mealTypes = new Set(recipe.mealTypes);
+  for (const value of change.remove) mealTypes.delete(value);
+  for (const value of change.add) mealTypes.add(value);
+  const orderedMealTypes = mealTypeOrder.filter((value) =>
+    mealTypes.has(value),
+  );
+  return {
+    ...recipe,
+    mealTypes: orderedMealTypes,
+    planningStatus:
+      orderedMealTypes.length === 0
+        ? 'library-only'
+        : recipe.nutrition === null
+          ? 'needs-nutrition'
+          : 'ready',
+  };
 }
 
 function RecipeDetail({

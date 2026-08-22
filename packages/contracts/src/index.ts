@@ -234,6 +234,27 @@ export const recipeInputSchema = z
   })
   .strict();
 
+const mealTypeChangesSchema = z
+  .array(mealTypeSchema)
+  .max(3)
+  .refine((values) => new Set(values).size === values.length);
+
+export const recipeMealTypeBulkUpdateSchema = z
+  .object({
+    add: mealTypeChangesSchema,
+    recipeIds: z
+      .array(opaqueIdSchema)
+      .min(1)
+      .max(500)
+      .refine((values) => new Set(values).size === values.length),
+    remove: mealTypeChangesSchema,
+  })
+  .strict()
+  .refine(({ add, remove }) => add.length > 0 || remove.length > 0)
+  .refine(
+    ({ add, remove }) => !add.some((mealType) => remove.includes(mealType)),
+  );
+
 export const maxRecipeImportCharacters = 512 * 1024;
 
 export const recipeImportWarningSchema = z
@@ -498,6 +519,9 @@ export type RecipeIngredient = z.infer<typeof recipeIngredientSchema>;
 export type RecipeInput = z.infer<typeof recipeInputSchema>;
 export type RecipeListResponse = z.infer<typeof recipeListResponseSchema>;
 export type RecipeListSort = z.infer<typeof recipeListSortSchema>;
+export type RecipeMealTypeBulkUpdate = z.infer<
+  typeof recipeMealTypeBulkUpdateSchema
+>;
 export type RecipeNutrition = z.infer<typeof recipeNutritionSchema>;
 export type RecipeNutritionProvenance = z.infer<
   typeof recipeNutritionProvenanceSchema

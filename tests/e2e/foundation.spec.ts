@@ -447,6 +447,71 @@ test('searches and sorts the complete authenticated recipe library', async ({
   expect(requestedQueries).toContain('?search=chicken&sort=title');
 });
 
+test('bulk edits meal types for the shown recipes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.sessionStorage.setItem(
+      'macromap.tokens',
+      JSON.stringify({
+        accessToken: 'test-access-token',
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+  });
+  await useCognitoConfig(page);
+  await page.route('https://api.example.test/v1/session', (route) =>
+    route.fulfill({ contentType: 'application/json', json: householdSession }),
+  );
+
+  const items = [
+    recipeSummary(
+      '00000000-0000-4000-8000-000000000201',
+      'Weeknight noodles',
+      '2026-08-21T12:00:00.000Z',
+    ),
+    recipeSummary(
+      '00000000-0000-4000-8000-000000000202',
+      'Apple crumble',
+      '2026-08-20T12:00:00.000Z',
+    ),
+  ];
+  let update: unknown;
+  await page.route('https://api.example.test/v1/recipes**', (route) => {
+    if (route.request().method() === 'PATCH') {
+      update = route.request().postDataJSON();
+      for (const item of items) item.mealTypes = ['breakfast'];
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({
+      contentType: 'application/json',
+      json: { items, nextCursor: null },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Bulk edit' }).click();
+  await expect(page.locator('.recipe-grid')).toHaveClass(/recipe-grid--list/u);
+  await page.getByRole('button', { name: 'Tiles' }).click();
+  await expect(page.locator('.recipe-grid')).not.toHaveClass(
+    /recipe-grid--list/u,
+  );
+  await page.getByRole('button', { name: 'List' }).click();
+  await page.getByRole('button', { name: 'Select all shown' }).click();
+  await page.getByLabel('Breakfast bulk action').selectOption('add');
+  await page.getByLabel('Dinner bulk action').selectOption('remove');
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+
+  await expect(page.getByText('Updated 2 recipes.')).toBeVisible();
+  expect(update).toEqual({
+    add: ['breakfast'],
+    recipeIds: items.map(({ id }) => id),
+    remove: ['dinner'],
+  });
+  await expect(page.locator('.recipe-tags')).toHaveText([
+    'Breakfast',
+    'Breakfast',
+  ]);
+});
+
 test('generates and reviews a weekly timetable', async ({ page }) => {
   await page.addInitScript(() => {
     window.sessionStorage.setItem(

@@ -5,12 +5,14 @@ import {
   recipePhotoUploadRequestSchema,
   recipePhotoUploadResponseSchema,
   recipeListResponseSchema,
+  recipeMealTypeBulkUpdateSchema,
   recipeSchema,
   type Recipe,
   type RecipeInput,
   type RecipeImportResponse,
   type RecipeListResponse,
   type RecipeListSort,
+  type RecipeMealTypeBulkUpdate,
 } from '@macromap/contracts';
 import { apiRequest, type ApiConfig } from './api-client';
 
@@ -66,6 +68,18 @@ export async function saveRecipe(
     },
   );
   return recipeSchema.parse(await response.json());
+}
+
+export async function bulkUpdateRecipeMealTypes(
+  config: RecipeApiConfig,
+  change: RecipeMealTypeBulkUpdate,
+): Promise<void> {
+  const body = recipeMealTypeBulkUpdateSchema.parse(change);
+  await apiRequest(config, `${config.baseUrl}/v1/recipes/meal-types`, {
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json' },
+    method: 'PATCH',
+  });
 }
 
 export async function previewRecipeImport(

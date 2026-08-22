@@ -86,6 +86,12 @@ export interface RecipeRepository {
     recipeId: string,
     updatedAt: Date | null,
   ): Promise<boolean>;
+  updateMealTypes(
+    subject: string,
+    recipeIds: ReadonlyArray<string>,
+    add: ReadonlyArray<MealType>,
+    remove: ReadonlyArray<MealType>,
+  ): Promise<boolean | undefined>;
 }
 
 export class RecipeNotFoundError extends Error {
@@ -274,6 +280,58 @@ export function createDataApiRecipeRepository(
               : { id: last.id, sort, titleKey: last.titleKey }
             : null,
       };
+    },
+
+    async updateMealTypes(subject, recipeIds, add, remove) {
+      return database.transaction(async (transaction) => {
+        const [identity] = await transaction
+          .select({ householdId: accountIdentities.householdId })
+          .from(accountIdentities)
+          .where(eq(accountIdentities.cognitoSubject, subject));
+        if (identity === undefined) return undefined;
+
+        const selected = await transaction
+          .update(recipes)
+          .set({ updatedAt: new Date() })
+          .where(
+            and(
+              eq(recipes.householdId, identity.householdId),
+              isNull(recipes.archivedAt),
+              inArray(recipes.id, [...recipeIds]),
+            ),
+          )
+          .returning({ id: recipes.id });
+        if (selected.length !== recipeIds.length) {
+          throw new RecipeNotFoundError();
+        }
+
+        if (remove.length > 0) {
+          await transaction
+            .delete(recipeTags)
+            .where(
+              and(
+                inArray(recipeTags.recipeId, [...recipeIds]),
+                eq(recipeTags.category, 'meal_type'),
+                inArray(recipeTags.value, [...remove]),
+              ),
+            );
+        }
+        if (add.length > 0) {
+          await transaction
+            .insert(recipeTags)
+            .values(
+              recipeIds.flatMap((recipeId) =>
+                add.map((value) => ({
+                  category: 'meal_type',
+                  recipeId,
+                  value,
+                })),
+              ),
+            )
+            .onConflictDoNothing();
+        }
+        return true;
+      });
     },
 
     async save(subject, recipeId, input, nutritionProvenance) {

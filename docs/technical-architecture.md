@@ -382,7 +382,7 @@ The detailed schemas will live in `packages/contracts`. The intended resource
 surface is:
 
 - `/v1/session`, `/v1/household-settings`, and `/v1/people`
-- `/v1/recipes` and `/v1/recipes/{recipeId}`
+- `/v1/recipes`, `/v1/recipes/meal-types`, and `/v1/recipes/{recipeId}`
 - `/v1/recipe-imports/preview` and `/v1/recipe-imports/{importId}/save`
 - `/v1/weekly-plans/{weekStart}`
 - `/v1/weekly-plans/{weekStart}/generate`
@@ -404,6 +404,10 @@ item endpoint reads, replaces, or soft-archives one recipe. Ingredient,
 optional instruction, tag, and recipe rows are saved in one transaction. Every
 query derives the household from the validated Cognito `sub`; an identifier
 owned by another household is reported as absent.
+
+The meal-type collection endpoint applies one bounded add/remove change to
+selected recipes in a transaction. Existing descriptive tags and other recipe
+data are untouched, and every selected recipe must belong to the household.
 
 ## Security and observability
 

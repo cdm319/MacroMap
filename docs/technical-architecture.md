@@ -353,8 +353,9 @@ relaxed and keeps whichever draft has the smaller material macro shortfall.
 Pinned meals are fixed inputs before search begins. Their macros, recipe uses,
 same-day presence, flavour, history, and ingredients therefore influence every
 unpinned choice even when the pin occurs later in the week. A pin preserves the
-recipe, day, meal type, and current per-person portions. Direct replacement
-fixes every other slot for that operation and pins the replacement.
+recipe, day, meal type, and current per-person portions. Direct replacement and
+portion adjustment fix every other slot for that operation and pin the changed
+meal.
 
 Revision requests pin every unaffected meal. The planner first tries the
 explicit change alone, then portion changes, then an increasing number of meal

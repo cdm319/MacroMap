@@ -612,6 +612,64 @@ describe('authenticated household API', () => {
     );
   });
 
+  it('changes one profile portion and pins the meal', async () => {
+    const current = storedWeeklyPlan();
+    const replace = vi.fn(async (_subject, plan) => ({
+      ...plan,
+      generatedAt: '2026-08-22T12:00:00.000Z',
+      id: current.id,
+      status: 'draft' as const,
+      version: 2,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        find: vi.fn().mockResolvedValue(current),
+        loadContext: vi.fn().mockResolvedValue(planningContext()),
+        replace,
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/weekly-plans/{weekStart}', {
+        body: {
+          action: 'set-portion',
+          date: '2026-08-24',
+          mealType: 'dinner',
+          personId: session.people[0].id,
+          servings: 0.5,
+          version: 1,
+        },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+    const saved = replace.mock.calls[0]![1] as ReturnType<
+      typeof storedWeeklyPlan
+    >;
+
+    expect(response.statusCode).toBe(200);
+    expect(saved.days[0]!.slots[2]).toMatchObject({
+      meal: {
+        batchServings: 1.25,
+        portions: [
+          { personId: session.people[0].id, servings: 0.5 },
+          { personId: session.people[1].id, servings: 0.75 },
+        ],
+      },
+      pinned: true,
+    });
+    expect(saved.days[0]!.macros).toHaveLength(2);
+    expect(saved.days.slice(1).map(({ slots }) => slots)).toEqual(
+      current.days.slice(1).map(({ slots }) => slots),
+    );
+  });
+
   it('regenerates alternatives without moving a pinned meal', async () => {
     const current = storedWeeklyPlan();
     current.days[6]!.slots[2]!.pinned = true;

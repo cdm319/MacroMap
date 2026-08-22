@@ -17,6 +17,7 @@ import {
   generateWeeklyPlan,
   replaceWeeklyPlanMeal,
   setWeeklyPlanMealPinned,
+  setWeeklyPlanMealPortion,
   type FixedPlanningSlot,
   type GeneratedWeeklyPlan,
 } from '@macromap/domain';
@@ -179,7 +180,7 @@ async function mutatePlan(
     const plan =
       request.data.action === 'set-pin'
         ? setWeeklyPlanMealPinned(current, request.data)
-        : await replaceMeal(
+        : await applyMealChange(
             repository,
             subject,
             weekStart,
@@ -220,12 +221,12 @@ async function mutatePlan(
   }
 }
 
-async function replaceMeal(
+async function applyMealChange(
   repository: WeeklyPlanRepository,
   subject: string,
   weekStart: string,
   current: GeneratedWeeklyPlan,
-  request: Extract<WeeklyPlanMutation, { action: 'replace-meal' }>,
+  request: Exclude<WeeklyPlanMutation, { action: 'set-pin' }>,
 ): Promise<GeneratedWeeklyPlan> {
   const context = await repository.loadContext(subject, weekStart);
   if (context === undefined) {
@@ -239,11 +240,10 @@ async function replaceMeal(
       'Set macro targets for every profile before changing this plan.',
     );
   }
-  return replaceWeeklyPlanMeal(
-    { ...context, people, weekStart },
-    current,
-    request,
-  );
+  const input = { ...context, people, weekStart };
+  return request.action === 'replace-meal'
+    ? replaceWeeklyPlanMeal(input, current, request)
+    : setWeeklyPlanMealPortion(input, current, request);
 }
 
 function pinnedSlots(plan: GeneratedWeeklyPlan): FixedPlanningSlot[] {

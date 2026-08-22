@@ -242,6 +242,64 @@ export function replaceWeeklyPlanMeal(
   return generateWeeklyPlan({ ...input, fixedSlots });
 }
 
+export function setWeeklyPlanMealPortion(
+  input: WeeklyPlanningInput,
+  plan: GeneratedWeeklyPlan,
+  change: {
+    readonly date: string;
+    readonly mealType: MealType;
+    readonly personId: string;
+    readonly servings: number;
+  },
+): GeneratedWeeklyPlan {
+  if (!servingOptions.includes(change.servings)) {
+    throw new RangeError('Choose a portion between 0.25 and one serving.');
+  }
+  if (!input.people.some(({ id }) => id === change.personId)) {
+    throw new RangeError('Choose a profile in this weekly draft.');
+  }
+
+  let changed = false;
+  const fixedSlots = plan.days.flatMap((day) =>
+    day.slots.map((slot) => {
+      const isChanged =
+        day.date === change.date && slot.mealType === change.mealType;
+      if (!isChanged) return { date: day.date, ...slot };
+      if (slot.meal === null) {
+        throw new RangeError('An empty meal slot has no portions to change.');
+      }
+      if (
+        !slot.meal.portions.some(({ personId }) => personId === change.personId)
+      ) {
+        throw new RangeError('Choose a profile in this weekly draft.');
+      }
+
+      changed = true;
+      const portions = slot.meal.portions.map((portion) =>
+        portion.personId === change.personId
+          ? { ...portion, servings: change.servings }
+          : portion,
+      );
+      return {
+        date: day.date,
+        meal: {
+          ...slot.meal,
+          batchServings: portions.reduce(
+            (total, portion) => total + portion.servings,
+            0,
+          ),
+          portions,
+        },
+        mealType: slot.mealType,
+        pinned: true,
+      };
+    }),
+  );
+  if (!changed) throw new RangeError('Choose a meal in this weekly draft.');
+
+  return generateWeeklyPlan({ ...input, fixedSlots });
+}
+
 export function setWeeklyPlanMealPinned(
   plan: GeneratedWeeklyPlan,
   change: {

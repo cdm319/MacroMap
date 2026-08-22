@@ -213,6 +213,28 @@ describe('shared API contracts', () => {
         version: 3,
       }),
     ).toMatchObject({ action: 'replace-meal', version: 3 });
+    expect(
+      weeklyPlanMutationSchema.parse({
+        action: 'set-portion',
+        date: '2026-08-24',
+        mealType: 'dinner',
+        personId: '00000000-0000-4000-8000-000000000101',
+        servings: 0.5,
+        version: 3,
+      }),
+    ).toMatchObject({ action: 'set-portion', servings: 0.5, version: 3 });
+    for (const servings of [0, 0.6, 1.25]) {
+      expect(() =>
+        weeklyPlanMutationSchema.parse({
+          action: 'set-portion',
+          date: '2026-08-24',
+          mealType: 'dinner',
+          personId: '00000000-0000-4000-8000-000000000101',
+          servings,
+          version: 3,
+        }),
+      ).toThrow();
+    }
     expect(() =>
       weeklyPlanMutationSchema.parse({
         action: 'set-pin',

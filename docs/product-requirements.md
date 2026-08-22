@@ -153,6 +153,8 @@ lunch, dinner, or recipes with no meal type.
 
 - Individual portions are allocated in quarter-serving increments between 0.25
   and one serving.
+- Either person's portion can be adjusted directly in the current draft. The
+  meal is then pinned so regeneration preserves the chosen portions.
 - The combined quantity for both people determines the batch being cooked.
 - The whole recipe is scaled proportionally.
 - Weights and volumes are displayed at sensible cooking precision rather than
@@ -182,9 +184,10 @@ When processing a change, the planner:
 
 A recipe can be pinned to its current day and meal slot. Regeneration preserves
 the pinned recipe and portions, counts them towards macros and variation, and
-changes only unpinned slots. Manual replacement automatically pins the new
-recipe. If pins make another planning objective impossible, pins win and the
-draft explains the shortfall. Starting over explicitly removes every pin.
+changes only unpinned slots. Manual replacement or portion adjustment
+automatically pins the changed meal. If pins make another planning objective
+impossible, pins win and the draft explains the shortfall. Starting over
+explicitly removes every pin.
 
 Pins apply only to the current draft. Once a week is active, past meals are
 frozen while today's and future meals remain editable.

@@ -32,6 +32,8 @@ interface SelectedSlot {
   readonly mealType: MealType;
 }
 
+const portionOptions = [0.25, 0.5, 0.75, 1] as const;
+
 export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
   const weekStart = nextMonday();
   const [state, setState] = useState<PlanState>(
@@ -129,6 +131,25 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     }
   }
 
+  async function setPortion(
+    date: string,
+    mealType: MealType,
+    personId: string,
+    servings: number,
+  ): Promise<void> {
+    try {
+      await mutatePlan({
+        action: 'set-portion',
+        date,
+        mealType,
+        personId,
+        servings,
+      });
+    } catch (error) {
+      setMessage(messageFrom(error));
+    }
+  }
+
   function retry(): void {
     setState({ kind: 'loading' });
     void load();
@@ -204,6 +225,9 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
           onPin={(date, mealType, pinned) =>
             void setPinned(date, mealType, pinned)
           }
+          onPortion={(date, mealType, personId, servings) =>
+            void setPortion(date, mealType, personId, servings)
+          }
           onReplace={setReplacement}
           plan={plan}
           session={session}
@@ -225,12 +249,19 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
 
 function Plan({
   onPin,
+  onPortion,
   onReplace,
   plan,
   session,
   updatingSlot,
 }: {
   readonly onPin: (date: string, mealType: MealType, pinned: boolean) => void;
+  readonly onPortion: (
+    date: string,
+    mealType: MealType,
+    personId: string,
+    servings: number,
+  ) => void;
   readonly onReplace: (slot: SelectedSlot) => void;
   plan: WeeklyPlan;
   session: SessionResponse;
@@ -286,14 +317,40 @@ function Plan({
                     ) : (
                       <>
                         <h3>{meal.recipeTitle}</h3>
-                        <p>
-                          {meal.portions
-                            .map(
-                              (portion) =>
-                                `${people.get(portion.personId)?.displayName ?? 'Profile'} ${formatServings(portion.servings)}`,
-                            )
-                            .join(' · ')}
-                        </p>
+                        <div className="meal-portions">
+                          {meal.portions.map((portion) => {
+                            const personName =
+                              people.get(portion.personId)?.displayName ??
+                              'Profile';
+                            return (
+                              <label
+                                className="portion-control"
+                                key={portion.personId}
+                              >
+                                <span>{personName}</span>
+                                <select
+                                  aria-label={`${personName} portion for ${meal.recipeTitle} on ${dayName(day.date)}`}
+                                  disabled={updating}
+                                  onChange={(event) =>
+                                    onPortion(
+                                      day.date,
+                                      mealType,
+                                      portion.personId,
+                                      Number(event.currentTarget.value),
+                                    )
+                                  }
+                                  value={portion.servings}
+                                >
+                                  {portionOptions.map((servings) => (
+                                    <option key={servings} value={servings}>
+                                      {formatServings(servings)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            );
+                          })}
+                        </div>
                         <p className="batch-size">
                           Cook {formatServings(meal.batchServings)} total
                         </p>

@@ -3,6 +3,7 @@ import {
   generateWeeklyPlan,
   replaceWeeklyPlanMeal,
   setWeeklyPlanMealPinned,
+  setWeeklyPlanMealPortion,
   type PlanningRecipe,
   type WeeklyPlanningInput,
 } from './planner.js';
@@ -343,6 +344,16 @@ describe('weekly planner', () => {
       ...planningInput(recipes),
       fixedSlots,
     });
+    const adjustedPlan = setWeeklyPlanMealPortion(
+      planningInput(recipes),
+      plan,
+      {
+        date: '2026-08-24',
+        mealType: 'breakfast',
+        personId: people[0].id,
+        servings: 0.5,
+      },
+    );
 
     expect(reordered).toEqual(plan);
     expect(
@@ -350,6 +361,13 @@ describe('weekly planner', () => {
         .flatMap(({ slots }) => slots)
         .filter(({ pinned }) => pinned),
     ).toHaveLength(fixedSlots.length);
+    const adjustedSlot = adjustedPlan.days[0]?.slots[0];
+    expect(adjustedSlot?.pinned).toBe(true);
+    expect(
+      adjustedSlot?.meal?.portions.find(
+        ({ personId }) => personId === people[0].id,
+      ),
+    ).toEqual({ personId: people[0].id, servings: 0.5 });
     expect(plan.days).toHaveLength(7);
     expect(plan.days.every(({ slots }) => slots.length === 3)).toBe(true);
     expect(recipeCounts(plan, 'breakfast').size).toBeGreaterThanOrEqual(3);
@@ -533,6 +551,46 @@ describe('weekly planner', () => {
     expect(revised.days.slice(1)).toEqual(original.days.slice(1));
     expect(revised.days[0]?.slots[0]).toEqual(original.days[0]?.slots[0]);
     expect(revised.days[0]?.slots[2]).toEqual(original.days[0]?.slots[2]);
+  });
+
+  it('changes one person portion, recalculates macros, and pins the meal', () => {
+    const input = planningInput([
+      breakfast,
+      lunch,
+      ...Array.from({ length: 5 }, (_, index) =>
+        recipe(index + 10, `Dinner ${index + 1}`, 'dinner', dinnerNutrition),
+      ),
+    ]);
+    const original = generateWeeklyPlan(input);
+
+    const revised = setWeeklyPlanMealPortion(input, original, {
+      date: '2026-08-24',
+      mealType: 'dinner',
+      personId: people[0].id,
+      servings: 0.5,
+    });
+
+    expect(revised.days[0]?.slots[2]).toMatchObject({
+      meal: {
+        batchServings: 1.25,
+        portions: [
+          { personId: people[0].id, servings: 0.5 },
+          { personId: people[1].id, servings: 0.75 },
+        ],
+      },
+      pinned: true,
+    });
+    expect(revised.days[0]?.macros[0]?.planned).toEqual({
+      carbsGrams: 131.8,
+      fatGrams: 52.7,
+      kcal: 1_317.5,
+      proteinGrams: 155,
+    });
+    expect(revised.days[0]?.macros[1]).toEqual(original.days[0]?.macros[1]);
+    expect(revised.days.slice(1)).toEqual(original.days.slice(1));
+    expect(revised.days[0]?.slots.slice(0, 2)).toEqual(
+      original.days[0]?.slots.slice(0, 2),
+    );
   });
 
   it('toggles a pin without changing the planned meal', () => {

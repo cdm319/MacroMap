@@ -445,13 +445,16 @@ export const weeklyPlanDiagnosticSchema = z
   })
   .strict();
 
+const weeklyPlanServingSchema = z
+  .number()
+  .min(0.25)
+  .max(1)
+  .refine((value) => Number.isInteger(value * 4));
+
 export const weeklyPlanPortionSchema = z
   .object({
     personId: opaqueIdSchema,
-    servings: z
-      .number()
-      .positive()
-      .refine((value) => (value * 4) % 1 === 0),
+    servings: weeklyPlanServingSchema,
   })
   .strict();
 
@@ -525,6 +528,14 @@ export const weeklyPlanMutationSchema = z.discriminatedUnion('action', [
       ...weeklyPlanMutationBase,
       action: z.literal('set-pin'),
       pinned: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      ...weeklyPlanMutationBase,
+      action: z.literal('set-portion'),
+      personId: opaqueIdSchema,
+      servings: weeklyPlanServingSchema,
     })
     .strict(),
 ]);

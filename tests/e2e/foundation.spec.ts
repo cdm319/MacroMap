@@ -621,19 +621,35 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     (route) => {
       if (route.request().method() === 'PATCH') {
         const change = route.request().postDataJSON() as {
-          action: 'replace-meal' | 'set-pin';
+          action: 'replace-meal' | 'set-pin' | 'set-portion';
           date: string;
           mealType: 'breakfast' | 'lunch' | 'dinner';
+          personId?: string;
           pinned?: boolean;
           recipeId?: string;
+          servings?: number;
         };
         changes.push(change);
         const day = plan.days.find(({ date }) => date === change.date)!;
         const slot = day.slots.find(
           ({ mealType }) => mealType === change.mealType,
         )!;
-        if (change.action === 'set-pin') slot.pinned = change.pinned ?? false;
-        else {
+        if (change.action === 'set-pin') {
+          slot.pinned = change.pinned ?? false;
+        } else if (change.action === 'set-portion') {
+          const portion = slot.meal!.portions.find(
+            ({ personId }) => personId === change.personId,
+          )!;
+          portion.servings = change.servings!;
+          slot.meal!.batchServings = slot.meal!.portions.reduce(
+            (total, item) => total + item.servings,
+            0,
+          );
+          slot.pinned = true;
+          day.macros.find(
+            ({ personId }) => personId === change.personId,
+          )!.planned.kcal = 1_700;
+        } else {
           slot.meal = {
             ...slot.meal!,
             recipeId: change.recipeId!,
@@ -682,9 +698,6 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
 
   await expect(page.locator('.plan-day')).toHaveCount(7);
   await expect(page.locator('.meal-slot')).toHaveCount(21);
-  await expect(
-    page.getByText('Chris 1 serving · Alex 0.75 servings').first(),
-  ).toBeVisible();
   await expect(page.getByText('On target')).toHaveCount(14);
 
   const mondayDinner = page
@@ -692,9 +705,15 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     .first()
     .locator('.meal-slot')
     .nth(2);
-  await mondayDinner
-    .getByRole('button', { name: 'Pin dinner recipe on Monday' })
-    .click();
+  const chrisPortion = mondayDinner.getByLabel(
+    'Chris portion for dinner recipe on Monday',
+  );
+  await expect(chrisPortion).toHaveValue('1');
+  await chrisPortion.selectOption('0.5');
+  await expect(chrisPortion).toHaveValue('0.5');
+  await expect(
+    mondayDinner.getByText('Cook 1.25 servings total'),
+  ).toBeVisible();
   await expect(
     mondayDinner.getByRole('button', {
       name: 'Unpin dinner recipe on Monday',
@@ -702,6 +721,14 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Regenerate alternatives' }),
+  ).toBeVisible();
+  await expect(page.getByText('Check range')).toHaveCount(1);
+
+  await mondayDinner
+    .getByRole('button', { name: 'Unpin dinner recipe on Monday' })
+    .click();
+  await expect(
+    mondayDinner.getByRole('button', { name: 'Pin dinner recipe on Monday' }),
   ).toBeVisible();
 
   await mondayDinner
@@ -712,16 +739,22 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     .click();
   await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
   expect(changes).toEqual([
-    expect.objectContaining({ action: 'set-pin', pinned: true, version: 1 }),
+    expect.objectContaining({
+      action: 'set-portion',
+      personId: householdSession.people[0].id,
+      servings: 0.5,
+      version: 1,
+    }),
+    expect.objectContaining({ action: 'set-pin', pinned: false, version: 2 }),
     expect.objectContaining({
       action: 'replace-meal',
       recipeId: replacement.id,
-      version: 2,
+      version: 3,
     }),
   ]);
 
   await page.getByRole('button', { name: 'Regenerate alternatives' }).click();
-  expect(generationBody).toEqual({ preservePins: true, version: 3 });
+  expect(generationBody).toEqual({ preservePins: true, version: 4 });
   await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
 });
 

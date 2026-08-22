@@ -253,10 +253,12 @@ content remains stored with the import.
   preserves pins by default; `preservePins: false` starts over. It returns
   `MACRO_TARGETS_REQUIRED` with status 422 until every active profile has
   complete targets.
-- `PATCH /v1/weekly-plans/{weekStart}` applies one versioned `replace-meal` or
-  `set-pin` action. Replacement accepts a saved planning-ready recipe tagged
-  for that meal type, leaves every other slot unchanged, and pins the new meal.
-  A stale version returns `409 PLAN_VERSION_CONFLICT`.
+- `PATCH /v1/weekly-plans/{weekStart}` applies one versioned `replace-meal`,
+  `set-portion`, or `set-pin` action. Replacement accepts a saved
+  planning-ready recipe tagged for that meal type. Portion changes select one
+  profile and one of `0.25`, `0.5`, `0.75`, or `1` servings. Replacement and
+  portion changes leave every other slot unchanged and pin the changed meal. A
+  stale version returns `409 PLAN_VERSION_CONFLICT`.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total

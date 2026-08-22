@@ -30,8 +30,9 @@ Current progress:
 - Phase 4c is complete. The app generates and displays a deterministic weekly
   draft with per-profile portions, macro summaries, same-day duplicate
   avoidance, meal-type variation, recent dinner penalties, and shortfall
-  diagnostics. A recipe can be replaced and pinned, and regeneration plans
-  every unpinned slot around the fixed meals.
+  diagnostics. Portions can be adjusted per profile, recipes can be replaced
+  and pinned, and regeneration plans every unpinned slot around the fixed
+  meals.
 - Phases 4d-4e, the remaining Phase 5 work, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
@@ -146,7 +147,7 @@ Deliverables:
   deterministic bounded planner; shortfall diagnostics; daily macro summaries;
   same-day duplicate avoidance; the three-breakfast, four-lunch, and five-dinner
   variety targets; the two-week dinner-history penalty; direct recipe
-  replacement; and pinned-aware regeneration.
+  replacement and portion adjustment; and pinned-aware regeneration.
 - **4d — Grocery generation:** a provisional grocery list generated from the
   current plan, with compatible-unit and canonical-ingredient consolidation.
 - **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic
@@ -167,7 +168,6 @@ Exit criteria:
 
 Deliverables:
 
-- direct portion controls;
 - structured interpretation of conversational revisions;
 - minimal-change re-planning and a consequential-change summary;
 - draft approval and active grocery list;

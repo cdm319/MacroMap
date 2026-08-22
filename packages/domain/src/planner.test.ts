@@ -325,8 +325,31 @@ describe('weekly planner', () => {
 
     const plan = generateWeeklyPlan(planningInput(recipes));
     const reordered = generateWeeklyPlan(planningInput([...recipes].reverse()));
+    const fixedSlots = plan.days.flatMap((day, dayIndex) =>
+      day.slots.flatMap((slot, mealIndex) =>
+        (dayIndex * 3 + mealIndex) % 2 === 0
+          ? [
+              {
+                date: day.date,
+                meal: slot.meal,
+                mealType: slot.mealType,
+                pinned: true,
+              },
+            ]
+          : [],
+      ),
+    );
+    const pinnedPlan = generateWeeklyPlan({
+      ...planningInput(recipes),
+      fixedSlots,
+    });
 
     expect(reordered).toEqual(plan);
+    expect(
+      pinnedPlan.days
+        .flatMap(({ slots }) => slots)
+        .filter(({ pinned }) => pinned),
+    ).toHaveLength(fixedSlots.length);
     expect(plan.days).toHaveLength(7);
     expect(plan.days.every(({ slots }) => slots.length === 3)).toBe(true);
     expect(recipeCounts(plan, 'breakfast').size).toBeGreaterThanOrEqual(3);
@@ -340,7 +363,7 @@ describe('weekly planner', () => {
         return new Set(recipeIds).size === recipeIds.length;
       }),
     ).toBe(true);
-  });
+  }, 2_500);
 
   it('reports unavoidable same-day repetition', () => {
     const onlyRecipe = recipe(10, 'Every meal', 'breakfast', dinnerNutrition, {

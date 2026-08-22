@@ -135,6 +135,9 @@ why and do not claim the affected behaviour is verified.
 
 Add regression coverage for every bug fix. Planner changes require deterministic
 fixtures covering objective priority and diagnostics, not only snapshot tests.
+For scale-sensitive code, assess algorithmic complexity at realistic data
+volumes, preserve incremental work, and add bounded regression coverage for
+performance bugs.
 
 ## Dependencies and generated files
 

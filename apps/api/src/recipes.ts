@@ -9,6 +9,7 @@ import {
   recipeListCursorSchema,
   recipeListQuerySchema,
   recipeListResponseSchema,
+  recipeMealTypeBulkUpdateSchema,
   recipePhotoResponseSchema,
   recipePhotoUploadRequestSchema,
   recipePhotoUploadResponseSchema,
@@ -38,6 +39,9 @@ export async function handleRecipeRequest(
 ): Promise<APIGatewayProxyStructuredResultV2> {
   if (event.routeKey === 'GET /v1/recipes') {
     return listRecipes(repository, photos, event, subject, requestId);
+  }
+  if (event.routeKey === 'PATCH /v1/recipes/meal-types') {
+    return updateMealTypes(repository, event, subject, requestId);
   }
 
   const recipeId = opaqueIdSchema.safeParse(event.pathParameters?.recipeId);
@@ -91,6 +95,43 @@ export async function handleRecipeRequest(
   }
 
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
+}
+
+async function updateMealTypes(
+  repository: RecipeRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  subject: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const change = recipeMealTypeBulkUpdateSchema.safeParse(readJson(event));
+  if (!change.success) {
+    return errorResponse(
+      400,
+      'VALIDATION_FAILED',
+      'Choose recipes and at least one meal-type change.',
+      requestId,
+    );
+  }
+
+  try {
+    const updated = await repository.updateMealTypes(
+      subject,
+      change.data.recipeIds,
+      change.data.add,
+      change.data.remove,
+    );
+    return updated === undefined
+      ? accountNotBootstrapped(requestId)
+      : { statusCode: 204 };
+  } catch (error) {
+    if (error instanceof RecipeNotFoundError) return recipeNotFound(requestId);
+    return databaseErrorResponse(
+      error,
+      'recipe_meal_type_bulk_update_failed',
+      requestId,
+      'MacroMap could not update those recipes.',
+    );
+  }
 }
 
 async function listRecipes(

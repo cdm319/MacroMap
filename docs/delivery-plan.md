@@ -20,7 +20,8 @@ Current progress:
   private-session smoke testing, and Aurora pause/resume verification completed
   on 17 August 2026.
 - Phase 2 is complete. Macro targets, snack reserve settings, the manual recipe
-  library, private photos, and cooking mode are implemented.
+  library, bulk meal-type editing, private photos, and cooking mode are
+  implemented.
 - Phase 3 is complete. Direct JSON and URL-based Schema.org import, mandatory
   review, primary-photo copying, and deterministic bundled nutrition estimates
   are implemented.
@@ -97,6 +98,7 @@ Deliverables:
 - recipe list, detail, create, edit, and archive flows;
 - structured ingredients and optional instructions;
 - explicit meal-type and editable inferred tags;
+- bulk add/remove editing for breakfast, lunch, and dinner tags;
 - optional private recipe-photo upload; and
 - mobile-friendly cooking mode without timers or offline support.
 

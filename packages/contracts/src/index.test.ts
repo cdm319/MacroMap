@@ -7,6 +7,7 @@ import {
   recipeImportResponseSchema,
   recipeListCursorSchema,
   recipeListQuerySchema,
+  recipeMealTypeBulkUpdateSchema,
   recipeNutritionProvenanceSchema,
   recipePhotoUploadRequestSchema,
   recipeSchema,
@@ -169,6 +170,32 @@ describe('shared API contracts', () => {
         updatedAt: '2026-08-20T12:00:00.000Z',
       }).planningStatus,
     ).toBe('library-only');
+  });
+
+  it('accepts bounded non-conflicting bulk meal-type changes', () => {
+    const change = {
+      add: ['breakfast'],
+      recipeIds: [
+        '00000000-0000-4000-8000-000000000201',
+        '00000000-0000-4000-8000-000000000202',
+      ],
+      remove: ['dinner'],
+    } as const;
+
+    expect(recipeMealTypeBulkUpdateSchema.parse(change)).toEqual(change);
+    expect(() =>
+      recipeMealTypeBulkUpdateSchema.parse({
+        ...change,
+        add: ['dinner'],
+      }),
+    ).toThrow();
+    expect(() =>
+      recipeMealTypeBulkUpdateSchema.parse({
+        add: [],
+        recipeIds: change.recipeIds,
+        remove: [],
+      }),
+    ).toThrow();
   });
 
   it('validates recipe search, sorting, and bound cursors', () => {

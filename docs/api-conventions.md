@@ -159,6 +159,10 @@ requirements.
   transaction. The client supplies the UUID, so retrying the same request does
   not create a duplicate.
 - `DELETE /v1/recipes/{recipeId}` archives the recipe and returns `204`.
+- `PATCH /v1/recipes/meal-types` adds and removes explicit meal-type tags for
+  up to 500 recipe IDs in one transaction and returns `204`. The `add` and
+  `remove` lists must be disjoint. The update is idempotent and fails without
+  changing anything if any recipe is unavailable to the household.
 - `POST /v1/recipes/{recipeId}/photos` validates the declared JPEG, PNG, or WebP
   type and maximum 5 MiB size, then returns a short-lived staged upload.
 - `PUT /v1/recipes/{recipeId}/photos/{uploadId}` verifies the staged object's

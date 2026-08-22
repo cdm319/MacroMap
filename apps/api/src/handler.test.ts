@@ -88,6 +88,7 @@ function createRepository(
       list: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       save: vi.fn(),
       setPhoto: vi.fn().mockResolvedValue(true),
+      updateMealTypes: vi.fn().mockResolvedValue(true),
       ...recipeOverrides,
     },
     sources: {
@@ -452,6 +453,47 @@ describe('authenticated household API', () => {
       sort: 'title',
     });
     expect(response.statusCode).toBe(200);
+  });
+
+  it('bulk updates meal types for the authenticated household', async () => {
+    const repository = createRepository();
+    const recipeIds = [
+      '00000000-0000-4000-8000-000000000201',
+      '00000000-0000-4000-8000-000000000202',
+    ];
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/recipes/meal-types', {
+        body: { add: ['breakfast'], recipeIds, remove: ['dinner'] },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(repository.recipes.updateMealTypes).toHaveBeenCalledWith(
+      'subject-1',
+      recipeIds,
+      ['breakfast'],
+      ['dinner'],
+    );
+    expect(response.statusCode).toBe(204);
+  });
+
+  it('rejects conflicting bulk meal-type changes', async () => {
+    const repository = createRepository();
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/recipes/meal-types', {
+        body: {
+          add: ['dinner'],
+          recipeIds: ['00000000-0000-4000-8000-000000000201'],
+          remove: ['dinner'],
+        },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(repository.recipes.updateMealTypes).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(400);
   });
 
   it('rejects unknown recipe-list filters', async () => {

@@ -4,6 +4,7 @@ import type {
   MealType,
   Recipe,
   RecipeInput,
+  RecipeListMealTypeFilter,
   RecipeListSort,
   RecipeMealTypeBulkUpdate,
   RecipeSummary,
@@ -53,13 +54,16 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
   const [search, setSearch] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<RecipeListSort>('updated');
+  const [mealTypeFilter, setMealTypeFilter] = useState<
+    RecipeListMealTypeFilter | 'all'
+  >('all');
   const [refresh, setRefresh] = useState(0);
   const [loadedQuery, setLoadedQuery] = useState<string>();
   const [selectedRecipeIds, setSelectedRecipeIds] =
     useState<Set<string> | null>(null);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkLayout, setBulkLayout] = useState<'list' | 'tiles'>('list');
-  const queryKey = `${sort}\0${searchQuery}`;
+  const queryKey = `${sort}\0${mealTypeFilter}\0${searchQuery}`;
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setSearchQuery(search.trim()), 300);
@@ -70,6 +74,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
     if (api === undefined) return;
     let active = true;
     void listRecipes(api, {
+      ...(mealTypeFilter === 'all' ? {} : { mealType: mealTypeFilter }),
       ...(searchQuery === '' ? {} : { search: searchQuery }),
       sort,
     })
@@ -89,18 +94,19 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
     return () => {
       active = false;
     };
-  }, [api, queryKey, refresh, searchQuery, sort]);
+  }, [api, mealTypeFilter, queryKey, refresh, searchQuery, sort]);
 
   const loadingResults = api !== undefined && loadedQuery !== queryKey;
 
   const visibleRecipes = useMemo(
     () =>
       api === undefined
-        ? findLocalRecipes(localRecipes, search, sort)
+        ? findLocalRecipes(localRecipes, search, sort, mealTypeFilter)
         : recipes,
-    [api, localRecipes, recipes, search, sort],
+    [api, localRecipes, mealTypeFilter, recipes, search, sort],
   );
   const hasSearch = (api === undefined ? search.trim() : searchQuery) !== '';
+  const hasListFilter = hasSearch || mealTypeFilter !== 'all';
   const bulkEditing = selectedRecipeIds !== null;
   const allShownSelected =
     bulkEditing &&
@@ -114,6 +120,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
     try {
       const page = await listRecipes(api, {
         cursor: nextCursor,
+        ...(mealTypeFilter === 'all' ? {} : { mealType: mealTypeFilter }),
         ...(searchQuery === '' ? {} : { search: searchQuery }),
         sort,
       });
@@ -181,6 +188,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
       setRecipes((current) => current.map(update));
       if (api !== undefined) setRefresh((current) => current + 1);
       setSelectedRecipeIds(null);
+      setMealTypeFilter('all');
       setMessage(`Updated ${recipeIds.length} recipes.`);
     } catch (error) {
       setMessage(messageFrom(error));
@@ -338,8 +346,10 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
               setMessage(undefined);
               if (bulkEditing) {
                 setSelectedRecipeIds(null);
+                setMealTypeFilter('all');
               } else {
                 setBulkLayout('list');
+                setMealTypeFilter('all');
                 setSelectedRecipeIds(new Set());
                 setSort('title');
               }
@@ -366,7 +376,11 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
         </div>
       </div>
 
-      <div className="recipe-library-tools">
+      <div
+        className={`recipe-library-tools${
+          bulkEditing ? ' recipe-library-tools--bulk' : ''
+        }`}
+      >
         <label className="recipe-search">
           <span>Search recipes</span>
           <input
@@ -380,6 +394,26 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
             value={search}
           />
         </label>
+        {bulkEditing ? (
+          <label className="recipe-filter">
+            <span>Meal type</span>
+            <select
+              onChange={(event) => {
+                setMessage(undefined);
+                setMealTypeFilter(
+                  event.target.value as RecipeListMealTypeFilter | 'all',
+                );
+              }}
+              value={mealTypeFilter}
+            >
+              <option value="all">All recipes</option>
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch">Lunch</option>
+              <option value="dinner">Dinner</option>
+              <option value="library-only">Library only</option>
+            </select>
+          </label>
+        ) : null}
         <label className="recipe-sort">
           <span>Sort by</span>
           <select
@@ -395,7 +429,7 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
         </label>
       </div>
 
-      {bulkEditing && visibleRecipes.length > 0 ? (
+      {bulkEditing ? (
         <RecipeBulkEditor
           allShownSelected={allShownSelected}
           layout={bulkLayout}
@@ -418,16 +452,22 @@ export function RecipeLibrary({ api }: RecipeLibraryProps) {
       ) : visibleRecipes.length === 0 ? (
         <div className="empty-state">
           <h2>
-            {hasSearch ? 'No recipes found' : 'Your recipe book is empty'}
+            {hasListFilter ? 'No recipes found' : 'Your recipe book is empty'}
           </h2>
           <p>
-            {hasSearch
-              ? 'Try another title or ingredient.'
+            {hasListFilter
+              ? 'Try another search or meal type.'
               : 'Add the first meal you would be happy to see in a weekly plan.'}
           </p>
-          {hasSearch ? (
-            <button className="text-button" onClick={() => setSearch('')}>
-              Clear search
+          {hasListFilter ? (
+            <button
+              className="text-button"
+              onClick={() => {
+                setMealTypeFilter('all');
+                setSearch('');
+              }}
+            >
+              Clear filters
             </button>
           ) : null}
         </div>
@@ -495,16 +535,21 @@ function findLocalRecipes(
   recipes: ReadonlyArray<Recipe>,
   search: string,
   sort: RecipeListSort,
+  mealType: RecipeListMealTypeFilter | 'all',
 ): Recipe[] {
   const query = search.trim().toLocaleLowerCase('en-GB');
   return recipes
     .filter(
       (recipe) =>
-        query === '' ||
-        recipe.title.toLocaleLowerCase('en-GB').includes(query) ||
-        recipe.ingredients.some((ingredient) =>
-          ingredient.name.toLocaleLowerCase('en-GB').includes(query),
-        ),
+        (mealType === 'all' ||
+          (mealType === 'library-only'
+            ? recipe.mealTypes.length === 0
+            : recipe.mealTypes.includes(mealType))) &&
+        (query === '' ||
+          recipe.title.toLocaleLowerCase('en-GB').includes(query) ||
+          recipe.ingredients.some((ingredient) =>
+            ingredient.name.toLocaleLowerCase('en-GB').includes(query),
+          )),
     )
     .toSorted((left, right) =>
       sort === 'title'

@@ -399,11 +399,12 @@ machine-readable code and a safe human-readable message.
 Recipes use a client-generated UUID and a whole-document `PUT`, making creation
 and retries idempotent without another key mechanism. `GET /v1/recipes` uses an
 opaque cursor, supports bounded case-insensitive title and ingredient search,
-and sorts by recent update or title across the complete active collection. The
-item endpoint reads, replaces, or soft-archives one recipe. Ingredient,
-optional instruction, tag, and recipe rows are saved in one transaction. Every
-query derives the household from the validated Cognito `sub`; an identifier
-owned by another household is reported as absent.
+filters by explicit meal type or the absence of one, and sorts by recent update
+or title across the complete active collection. The item endpoint reads,
+replaces, or soft-archives one recipe. Ingredient, optional instruction, tag,
+and recipe rows are saved in one transaction. Every query derives the household
+from the validated Cognito `sub`; an identifier owned by another household is
+reported as absent.
 
 The meal-type collection endpoint applies one bounded add/remove change to
 selected recipes in a transaction. Existing descriptive tags and other recipe

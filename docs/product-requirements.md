@@ -128,6 +128,8 @@ can also select currently shown recipes and add or remove their breakfast,
 lunch, and dinner tags together. Bulk editing opens in a compact list that can
 be switched back to recipe tiles, defaults to title order, and retains the
 selection while the user searches or changes sorting.
+During bulk editing, the complete collection can be filtered to breakfast,
+lunch, dinner, or recipes with no meal type.
 
 ## Nutrition estimation
 
@@ -259,7 +261,7 @@ These are not MVP requirements:
 - AI-assisted extraction from recipe webpages without usable Schema.org data
 - Cached USDA FoodData Central fallback for ingredients that the bundled
   nutrition database cannot match confidently
-- Recipe-library filtering by structured attributes such as meal type,
+- Additional recipe-library filtering by structured attributes such as
   planning readiness, cuisine, protein, or flavour
 - Recipe difficulty and preparation, cooking, and total time, with a weekly cap
   on demanding recipes

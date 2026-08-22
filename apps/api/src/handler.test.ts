@@ -496,7 +496,7 @@ describe('authenticated household API', () => {
     expect(response.statusCode).toBe(400);
   });
 
-  it('rejects unknown recipe-list filters', async () => {
+  it('filters the complete recipe collection by meal type', async () => {
     const repository = createRepository();
     const response = await handleRequest(
       repository,
@@ -506,14 +506,28 @@ describe('authenticated household API', () => {
       }),
     );
 
-    expect(repository.recipes.list).not.toHaveBeenCalled();
-    expect(response.statusCode).toBe(400);
-    expect(JSON.parse(response.body ?? '{}')).toMatchObject({
-      error: { code: 'VALIDATION_FAILED' },
+    expect(repository.recipes.list).toHaveBeenCalledWith('subject-1', {
+      mealType: 'dinner',
+      sort: 'updated',
     });
+    expect(response.statusCode).toBe(200);
   });
 
-  it('binds recipe page cursors to their search and sort', async () => {
+  it('rejects invalid recipe-list filters', async () => {
+    const repository = createRepository();
+    const response = await handleRequest(
+      repository,
+      event('GET /v1/recipes', {
+        queryStringParameters: { mealType: 'dessert' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(repository.recipes.list).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('binds recipe page cursors to their filters and sort', async () => {
     const list = vi
       .fn()
       .mockResolvedValueOnce({
@@ -529,7 +543,11 @@ describe('authenticated household API', () => {
     const first = await handleRequest(
       repository,
       event('GET /v1/recipes', {
-        queryStringParameters: { search: 'chicken', sort: 'title' },
+        queryStringParameters: {
+          mealType: 'dinner',
+          search: 'chicken',
+          sort: 'title',
+        },
         subject: 'subject-1',
       }),
     );
@@ -538,14 +556,24 @@ describe('authenticated household API', () => {
     const second = await handleRequest(
       repository,
       event('GET /v1/recipes', {
-        queryStringParameters: { cursor, search: 'chicken', sort: 'title' },
+        queryStringParameters: {
+          cursor,
+          mealType: 'dinner',
+          search: 'chicken',
+          sort: 'title',
+        },
         subject: 'subject-1',
       }),
     );
     const mismatched = await handleRequest(
       repository,
       event('GET /v1/recipes', {
-        queryStringParameters: { cursor, search: 'pasta', sort: 'title' },
+        queryStringParameters: {
+          cursor,
+          mealType: 'library-only',
+          search: 'chicken',
+          sort: 'title',
+        },
         subject: 'subject-1',
       }),
     );
@@ -557,6 +585,7 @@ describe('authenticated household API', () => {
         sort: 'title',
         titleKey: 'lemon chicken',
       },
+      mealType: 'dinner',
       search: 'chicken',
       sort: 'title',
     });

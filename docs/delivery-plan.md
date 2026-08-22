@@ -25,8 +25,8 @@ Current progress:
 - Phase 3 is complete. Direct JSON and URL-based Schema.org import, mandatory
   review, primary-photo copying, and deterministic bundled nutrition estimates
   are implemented.
-- Phase 4a is complete. Recipe search and sorting cover the full saved
-  collection.
+- Phase 4a is complete. Recipe search, sorting, and bulk meal-type filtering
+  cover the full saved collection.
 - Phase 4c is complete. The app generates and displays a deterministic weekly
   draft with per-profile portions, macro summaries, same-day duplicate
   avoidance, meal-type variation, recent dinner penalties, and shortfall
@@ -137,7 +137,8 @@ Exit criteria:
 Deliverables:
 
 - **4a — Recipe discovery:** case-insensitive title and ingredient search, plus
-  recent-update and A-Z sorting, across the complete recipe library.
+  recent-update and A-Z sorting, across the complete recipe library; bulk edit
+  also filters by meal type or the absence of one.
 - **4c — Timetable and planning:** Monday-to-Sunday breakfast, lunch, and dinner
   slots; quarter-serving portion allocation capped at one serving per person;
   sensible batch rounding; a
@@ -211,7 +212,7 @@ delivery commitment:
   and
 - cached USDA FoodData Central fallback for ingredients that the bundled
   nutrition database cannot match confidently; and
-- recipe-library filtering by structured attributes such as meal type,
+- additional recipe-library filtering by structured attributes such as
   planning readiness, cuisine, protein, or flavour; and
 - recipe difficulty and preparation, cooking, and total time, with a weekly cap
   on demanding recipes; and

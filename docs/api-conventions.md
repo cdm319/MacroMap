@@ -152,8 +152,10 @@ requirements.
 - `GET /v1/recipes` returns active recipe summaries. `sort=updated` is the
   default; `sort=title` provides case-insensitive A-Z order. An optional
   case-insensitive `search` matches recipe titles and ingredient names. Search
-  is limited to 100 characters. An optional opaque `cursor` continues the same
-  search and sort; a cursor cannot be reused with different list settings.
+  is limited to 100 characters. An optional `mealType` of `breakfast`, `lunch`,
+  `dinner`, or `library-only` filters the complete collection. An optional
+  opaque `cursor` continues the same filters and sort; a cursor cannot be
+  reused with different list settings.
 - `GET /v1/recipes/{recipeId}` returns the complete editable recipe.
 - `PUT /v1/recipes/{recipeId}` creates or replaces that recipe as one
   transaction. The client supplies the UUID, so retrying the same request does

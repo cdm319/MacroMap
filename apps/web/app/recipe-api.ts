@@ -10,6 +10,7 @@ import {
   type Recipe,
   type RecipeInput,
   type RecipeImportResponse,
+  type RecipeListMealTypeFilter,
   type RecipeListResponse,
   type RecipeListSort,
   type RecipeMealTypeBulkUpdate,
@@ -20,6 +21,7 @@ export type RecipeApiConfig = ApiConfig;
 
 export interface RecipeListOptions {
   readonly cursor?: string;
+  readonly mealType?: RecipeListMealTypeFilter;
   readonly search?: string;
   readonly sort?: RecipeListSort;
 }
@@ -31,6 +33,9 @@ export async function listRecipes(
   const url = new URL(`${config.baseUrl}/v1/recipes`);
   if (options.cursor !== undefined) {
     url.searchParams.set('cursor', options.cursor);
+  }
+  if (options.mealType !== undefined) {
+    url.searchParams.set('mealType', options.mealType);
   }
   if (options.search !== undefined) {
     url.searchParams.set('search', options.search);

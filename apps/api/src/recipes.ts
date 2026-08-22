@@ -14,6 +14,7 @@ import {
   recipePhotoUploadRequestSchema,
   recipePhotoUploadResponseSchema,
   recipeSchema,
+  type RecipeListMealTypeFilter,
   type RecipeListSort,
 } from '@macromap/contracts';
 import {
@@ -157,6 +158,7 @@ async function listRecipes(
   try {
     cursor = decodeCursor(
       query.data.cursor,
+      query.data.mealType,
       query.data.search,
       query.data.sort,
     );
@@ -172,6 +174,9 @@ async function listRecipes(
   try {
     const page = await repository.list(subject, {
       ...(cursor === undefined ? {} : { cursor }),
+      ...(query.data.mealType === undefined
+        ? {}
+        : { mealType: query.data.mealType }),
       ...(query.data.search === undefined ? {} : { search: query.data.search }),
       sort: query.data.sort,
     });
@@ -183,7 +188,11 @@ async function listRecipes(
       nextCursor:
         page.nextCursor === null
           ? null
-          : encodeCursor(page.nextCursor, query.data.search),
+          : encodeCursor(
+              page.nextCursor,
+              query.data.mealType,
+              query.data.search,
+            ),
     });
     if (response.success) return jsonResponse(200, response.data);
   } catch (error) {
@@ -384,6 +393,7 @@ async function archiveRecipe(
 
 function decodeCursor(
   value: string | undefined,
+  mealType: RecipeListMealTypeFilter | undefined,
   search: string | undefined,
   sort: RecipeListSort,
 ): RecipePageCursor | undefined {
@@ -391,7 +401,11 @@ function decodeCursor(
   const parsed = recipeListCursorSchema.parse(
     JSON.parse(Buffer.from(value, 'base64url').toString('utf8')),
   );
-  if (parsed.search !== (search ?? null) || parsed.sort !== sort) {
+  if (
+    parsed.mealType !== (mealType ?? null) ||
+    parsed.search !== (search ?? null) ||
+    parsed.sort !== sort
+  ) {
     throw new Error('Recipe cursor does not match the current query.');
   }
   return parsed.sort === 'updated'
@@ -405,12 +419,14 @@ function decodeCursor(
 
 function encodeCursor(
   cursor: RecipePageCursor,
+  mealType: RecipeListMealTypeFilter | undefined,
   search: string | undefined,
 ): string {
   const encoded = recipeListCursorSchema.parse(
     cursor.sort === 'updated'
       ? {
           id: cursor.id,
+          mealType: mealType ?? null,
           search: search ?? null,
           sort: cursor.sort,
           updatedAt: cursor.updatedAt.toISOString(),
@@ -418,6 +434,7 @@ function encodeCursor(
         }
       : {
           id: cursor.id,
+          mealType: mealType ?? null,
           search: search ?? null,
           sort: cursor.sort,
           titleKey: cursor.titleKey,

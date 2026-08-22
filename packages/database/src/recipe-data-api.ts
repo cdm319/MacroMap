@@ -3,6 +3,7 @@ import {
   recipeNutritionProvenanceSchema,
   type MealType,
   type RecipeInput,
+  type RecipeListMealTypeFilter,
   type RecipeListSort,
   type RecipeNutrition,
   type RecipeNutritionProvenance,
@@ -18,6 +19,7 @@ import {
   inArray,
   isNull,
   lt,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -45,6 +47,7 @@ export type RecipePageCursor =
 
 export interface RecipeListOptions {
   readonly cursor?: RecipePageCursor;
+  readonly mealType?: RecipeListMealTypeFilter;
   readonly search?: string;
   readonly sort: RecipeListSort;
 }
@@ -185,7 +188,7 @@ export function createDataApiRecipeRepository(
       return readRecipe(recipe, ingredients, steps, tags);
     },
 
-    async list(subject, { cursor, search, sort }) {
+    async list(subject, { cursor, mealType, search, sort }) {
       if (cursor !== undefined && cursor.sort !== sort) {
         throw new Error('Recipe cursor and sort order do not match.');
       }
@@ -228,6 +231,24 @@ export function createDataApiRecipeRepository(
                   ),
               ),
             );
+      const mealTypeTags = database
+        .select({ recipeId: recipeTags.recipeId })
+        .from(recipeTags)
+        .where(
+          and(
+            eq(recipeTags.recipeId, recipes.id),
+            eq(recipeTags.category, 'meal_type'),
+            mealType === undefined || mealType === 'library-only'
+              ? undefined
+              : eq(recipeTags.value, mealType),
+          ),
+        );
+      const mealTypeFilter =
+        mealType === undefined
+          ? undefined
+          : mealType === 'library-only'
+            ? notExists(mealTypeTags)
+            : exists(mealTypeTags);
       const order =
         sort === 'updated'
           ? [desc(recipes.updatedAt), desc(recipes.id)]
@@ -239,6 +260,7 @@ export function createDataApiRecipeRepository(
           and(
             eq(recipes.householdId, identity.householdId),
             isNull(recipes.archivedAt),
+            mealTypeFilter,
             searchFilter,
             cursorFilter,
           ),

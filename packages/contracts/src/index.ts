@@ -379,10 +379,17 @@ export const recipeSummarySchema = recipeSchema.pick({
 });
 
 export const recipeListSortSchema = z.enum(['updated', 'title']);
+export const recipeListMealTypeFilterSchema = z.enum([
+  'breakfast',
+  'lunch',
+  'dinner',
+  'library-only',
+]);
 
 export const recipeListQuerySchema = z
   .object({
     cursor: z.string().min(1).optional(),
+    mealType: recipeListMealTypeFilterSchema.optional(),
     search: z.string().trim().min(1).max(100).optional(),
     sort: recipeListSortSchema.default('updated'),
   })
@@ -392,6 +399,7 @@ export const recipeListCursorSchema = z.discriminatedUnion('sort', [
   z
     .object({
       id: opaqueIdSchema,
+      mealType: recipeListMealTypeFilterSchema.nullable().default(null),
       search: z.string().max(100).nullable(),
       sort: z.literal('updated'),
       updatedAt: z.string().datetime(),
@@ -401,6 +409,7 @@ export const recipeListCursorSchema = z.discriminatedUnion('sort', [
   z
     .object({
       id: opaqueIdSchema,
+      mealType: recipeListMealTypeFilterSchema.nullable().default(null),
       search: z.string().max(100).nullable(),
       sort: z.literal('title'),
       titleKey: z.string(),
@@ -517,6 +526,9 @@ export type RecipeImportResponse = z.infer<typeof recipeImportResponseSchema>;
 export type RecipeImportWarning = z.infer<typeof recipeImportWarningSchema>;
 export type RecipeIngredient = z.infer<typeof recipeIngredientSchema>;
 export type RecipeInput = z.infer<typeof recipeInputSchema>;
+export type RecipeListMealTypeFilter = z.infer<
+  typeof recipeListMealTypeFilterSchema
+>;
 export type RecipeListResponse = z.infer<typeof recipeListResponseSchema>;
 export type RecipeListSort = z.infer<typeof recipeListSortSchema>;
 export type RecipeMealTypeBulkUpdate = z.infer<

@@ -474,6 +474,8 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
       '2026-08-20T12:00:00.000Z',
     ),
   ];
+  items[1].mealTypes = [];
+  items[1].planningStatus = 'library-only';
   let update: unknown;
   await page.route('https://api.example.test/v1/recipes**', (route) => {
     if (route.request().method() === 'PATCH') {
@@ -482,8 +484,17 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
       return route.fulfill({ status: 204 });
     }
     const url = new URL(route.request().url());
+    const mealType = url.searchParams.get('mealType');
+    const byMealType =
+      mealType === null
+        ? items
+        : mealType === 'library-only'
+          ? items.filter(({ mealTypes }) => mealTypes.length === 0)
+          : items.filter(({ mealTypes }) => mealTypes.includes(mealType));
     const filtered =
-      url.searchParams.get('search') === 'apple' ? [items[1]] : items;
+      url.searchParams.get('search') === 'apple'
+        ? byMealType.filter(({ title }) => title === 'Apple crumble')
+        : byMealType;
     const visible =
       url.searchParams.get('sort') === 'title'
         ? [...filtered].sort((left, right) =>
@@ -506,14 +517,14 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
   );
   await page.getByRole('button', { name: 'List' }).click();
   await page.getByRole('button', { name: /Weeknight noodles/u }).click();
-  await page.getByLabel('Search recipes').fill('apple');
+  await page.getByLabel('Meal type').selectOption('library-only');
   await expect(page.locator('.recipe-card h2')).toHaveText(['Apple crumble']);
   await expect(page.getByText('1 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Select all shown' }).click();
   await expect(page.getByText('2 selected')).toBeVisible();
   await page.getByRole('button', { name: 'Clear all' }).click();
   await expect(page.getByText('0 selected')).toBeVisible();
-  await page.getByLabel('Search recipes').fill('');
+  await page.getByLabel('Meal type').selectOption('all');
   await expect(page.locator('.recipe-card h2')).toHaveText([
     'Apple crumble',
     'Weeknight noodles',

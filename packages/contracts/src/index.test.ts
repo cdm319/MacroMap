@@ -200,10 +200,17 @@ describe('shared API contracts', () => {
 
   it('validates recipe search, sorting, and bound cursors', () => {
     expect(
-      recipeListQuerySchema.parse({ search: '  chicken  ', sort: 'title' }),
-    ).toEqual({ search: 'chicken', sort: 'title' });
+      recipeListQuerySchema.parse({
+        mealType: 'dinner',
+        search: '  chicken  ',
+        sort: 'title',
+      }),
+    ).toEqual({ mealType: 'dinner', search: 'chicken', sort: 'title' });
     expect(recipeListQuerySchema.parse({})).toEqual({ sort: 'updated' });
     expect(() => recipeListQuerySchema.parse({ sort: 'newest' })).toThrow();
+    expect(() =>
+      recipeListQuerySchema.parse({ mealType: 'dessert' }),
+    ).toThrow();
     expect(() => recipeListQuerySchema.parse({ filter: 'dinner' })).toThrow();
 
     expect(
@@ -214,7 +221,11 @@ describe('shared API contracts', () => {
         titleKey: 'lemon chicken',
         version: 1,
       }),
-    ).toMatchObject({ sort: 'title', titleKey: 'lemon chicken' });
+    ).toMatchObject({
+      mealType: null,
+      sort: 'title',
+      titleKey: 'lemon chicken',
+    });
   });
 
   it('records nutrition quantity assumptions and negligible omissions', () => {

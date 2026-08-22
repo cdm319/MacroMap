@@ -286,6 +286,10 @@
   margin-bottom: 1.5rem;
 }
 
+.recipe-library-tools--bulk {
+  grid-template-columns: minmax(0, 1fr) 12rem 12rem;
+}
+
 .recipe-bulk-editor {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -341,6 +345,7 @@
 }
 
 .bulk-meal-type-fields label,
+.recipe-filter,
 .recipe-search,
 .recipe-sort {
   display: grid;
@@ -351,6 +356,7 @@
 }
 
 .bulk-meal-type-fields select,
+.recipe-filter select,
 .recipe-search input,
 .recipe-sort select {
   width: 100%;
@@ -365,6 +371,7 @@
 }
 
 .bulk-meal-type-fields select:focus,
+.recipe-filter select:focus,
 .recipe-search input:focus,
 .recipe-sort select:focus {
   border-color: var(--color-primary);

@@ -713,7 +713,7 @@ describe('authenticated household API', () => {
   it('loads and updates the independently versioned active grocery list', async () => {
     const item = {
       checked: false,
-      generatedKey: 'oats\u0000g',
+      generatedKey: '["oats","g"]',
       id: '00000000-0000-4000-8000-000000000501',
       name: 'oats',
       overridden: false,
@@ -803,7 +803,7 @@ describe('authenticated household API', () => {
           items: [
             {
               checked: false,
-              generatedKey: 'oats\u0000g',
+              generatedKey: '["oats","g"]',
               id: '00000000-0000-4000-8000-000000000501',
               name: 'oats',
               overridden: false,

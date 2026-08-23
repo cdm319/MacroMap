@@ -235,9 +235,14 @@ if (databaseUrl === undefined) {
           JSON.stringify([
             {
               checked: false,
+              generatedKey: '["oats","g"]',
               id: '00000000-0000-4000-8000-000000000501',
               name: 'oats',
+              overridden: false,
               quantity: 500,
+              removed: false,
+              reviewRequired: false,
+              source: 'generated',
               unit: 'g',
             },
           ]),

@@ -31,7 +31,10 @@ export interface GeneratedGroceryItem {
 }
 
 export function groceryItemKey(name: string, unit: string): string {
-  return `${normaliseIngredientName(name) || normalise(name)}\u0000${normalise(unit)}`;
+  return pairKey(
+    normaliseIngredientName(name) || normalise(name),
+    normalise(unit),
+  );
 }
 
 interface GroceryTotal {
@@ -133,7 +136,7 @@ export function generateGroceryItems(
       const identity =
         matchedIdentity?.id ?? normaliseIngredientName(ingredient.name);
       const measurement = groceryMeasurement(ingredient);
-      const key = `${identity}\u0000${measurement.unit}`;
+      const key = pairKey(identity, measurement.unit);
       const quantity = measurement.quantity * scale;
       const name = groceryName(ingredient.name, matchedIdentity);
       const current = totals.get(key);
@@ -156,7 +159,7 @@ export function generateGroceryItems(
   for (const total of totals.values()) {
     const identity =
       normaliseIngredientName(total.name) || normalise(total.name);
-    const key = `${identity}\u0000${total.unit}`;
+    const key = pairKey(identity, total.unit);
     const current = consolidated.get(key);
     if (current === undefined) {
       consolidated.set(key, { ...total, identity });
@@ -227,6 +230,10 @@ function isStockCube(
     unit !== 'g' &&
     unit !== 'ml'
   );
+}
+
+function pairKey(left: string, right: string): string {
+  return JSON.stringify([left, right]);
 }
 
 function rawMeasurement(

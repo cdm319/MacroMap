@@ -37,7 +37,7 @@ describe('active week', () => {
     expect(items).toEqual([
       {
         checked: false,
-        generatedKey: 'oat\u0000g',
+        generatedKey: '["oat","g"]',
         id: '00000000-0000-4000-8000-000000000501',
         name: 'oats',
         overridden: false,
@@ -48,12 +48,13 @@ describe('active week', () => {
         unit: 'g',
       },
     ]);
+    expect(JSON.stringify(items)).not.toContain('\\u0000');
   });
 
   it('keeps user edits and generated-item tombstones explicit', () => {
     const original: StoredGroceryItem = {
       checked: false,
-      generatedKey: 'oats\u0000g',
+      generatedKey: '["oats","g"]',
       id: '00000000-0000-4000-8000-000000000501',
       name: 'oats',
       overridden: false,

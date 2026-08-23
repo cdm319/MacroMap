@@ -64,6 +64,7 @@ export interface WeeklyPlanRepository {
     subject: string,
     recipeIds: ReadonlyArray<string>,
   ): Promise<ReadonlyArray<GroceryRecipe>>;
+  listPlanningSubjects(): Promise<ReadonlyArray<string>>;
   replace(
     subject: string,
     plan: GeneratedWeeklyPlan,
@@ -252,6 +253,14 @@ export function createDataApiWeeklyPlanRepository(
         }),
         snackReserve: Number(identity.snackReserve),
       };
+    },
+
+    async listPlanningSubjects() {
+      const rows = await database
+        .select({ subject: accountIdentities.cognitoSubject })
+        .from(accountIdentities)
+        .orderBy(asc(accountIdentities.cognitoSubject));
+      return rows.map(({ subject }) => subject);
     },
 
     async loadGroceryRecipes(subject, recipeIds) {

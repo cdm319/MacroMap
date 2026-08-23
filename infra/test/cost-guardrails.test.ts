@@ -11,7 +11,6 @@ const bannedResourceTypes = [
   'AWS::ElasticLoadBalancingV2::LoadBalancer',
   'AWS::RDS::DBProxy',
   'AWS::Route53::HostedZone',
-  'AWS::Scheduler::Schedule',
 ] as const;
 
 const app = new App();
@@ -116,6 +115,52 @@ describe('approved infrastructure foundation', () => {
       IntegrationUri: {
         'Fn::GetAtt': [Match.stringLikeRegexp('^PlannerFunction'), 'Arn'],
       },
+    });
+  });
+
+  it('runs one bounded Friday schedule in the London timezone', () => {
+    template.resourceCountIs('AWS::Scheduler::Schedule', 1);
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      FlexibleTimeWindow: { Mode: 'OFF' },
+      ScheduleExpression: 'cron(0 17 ? * FRI *)',
+      ScheduleExpressionTimezone: 'Europe/London',
+      State: 'ENABLED',
+      Target: {
+        Arn: {
+          'Fn::GetAtt': [Match.stringLikeRegexp('^PlannerFunction'), 'Arn'],
+        },
+        Input: '{"kind":"weekly-plan-schedule"}',
+        RetryPolicy: {
+          MaximumEventAgeInSeconds: 3600,
+          MaximumRetryAttempts: 2,
+        },
+      },
+    });
+    template.hasResourceProperties('AWS::IAM::Role', {
+      AssumeRolePolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Principal: { Service: 'scheduler.amazonaws.com' },
+          }),
+        ]),
+      },
+      Policies: Match.arrayWith([
+        Match.objectLike({
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              Match.objectLike({
+                Action: 'lambda:InvokeFunction',
+                Resource: {
+                  'Fn::GetAtt': [
+                    Match.stringLikeRegexp('^PlannerFunction'),
+                    'Arn',
+                  ],
+                },
+              }),
+            ]),
+          },
+        }),
+      ]),
     });
   });
 

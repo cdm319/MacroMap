@@ -127,12 +127,14 @@ Common status mapping:
 - Household settings are whole-form, last-write-wins in the single-login MVP.
   Add versioning only if concurrent household editing becomes a real need.
 - Scheduled work uses a natural uniqueness key, such as household plus week
-  start, in addition to an invocation idempotency key.
+  start. Add a separate invocation key only when the natural key is
+  insufficient.
 - Mutations are transactional at the domain aggregate boundary.
 
-Interactive Phase 4c generation replaces the single draft identified by
-household and week start in one transaction. Phase 4e adds invocation
-idempotency before scheduled generation is enabled.
+Interactive generation replaces the single draft identified by household and
+week start in one transaction. Scheduled generation leaves that draft
+unchanged when it already exists; the same unique household/week key also
+prevents a concurrent retry from creating a duplicate.
 
 ## Lists
 
@@ -301,7 +303,8 @@ before small differences in exact calorie or protein proximity.
 
 Only active, unarchived, planning-ready saved recipes are candidates. The
 planner uses the previous 14 days of stored dinners as a penalty and never
-calls AI. Generation changes only the selected week's current draft. Approval,
-conversational revision, automatic Friday scheduling, and immutable meal
-snapshots are not part of these endpoints yet. Persistent grocery edits and
-checked state begin only after approval in Phase 5.
+calls AI. Generation changes only the selected week's current draft. A trusted
+Friday schedule invokes the same deterministic application path and creates
+the next week's draft only when one does not already exist. Approval,
+conversational revision, immutable meal snapshots, persistent grocery edits,
+and checked state begin in Phase 5.

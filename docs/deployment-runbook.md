@@ -1,7 +1,7 @@
 # MacroMap production deployment runbook
 
-Status: Phase 3 live
-Last reviewed: 2026-08-22
+Status: Phase 4e release
+Last reviewed: 2026-08-23
 
 ## Boundaries
 
@@ -51,6 +51,8 @@ both existing recipes remained unchanged. Do not reapply it to production.
 The owner applied and verified
 `packages/database/sql/updates/006-weekly-plans.sql` in production on 22 August 2026. It created one empty `weekly_plan` table without altering existing
 household, profile, recipe, or import data. Do not reapply it to production.
+
+Phase 4e has no database schema or data operation.
 
 The expected USD 2-6 monthly cost envelope is now live. The
 database-not-pausing failure case remains approximately USD 51 per month. Check
@@ -118,6 +120,17 @@ check.
 - AI webpage extraction and USDA fallback are deliberately deferred to Phase N
   rather than included in the MVP.
 
+## Phase 4 release record
+
+- Timetable generation, pinning, recipe replacement, manual portion changes,
+  and provisional grocery lists are live and owner-verified.
+- Phase 4e adds one Friday 17:00 `Europe/London` schedule to create the next
+  week's draft through the existing planner Lambda.
+- Scheduled generation skips a week that already has a draft and treats a
+  concurrent manual generation as a successful no-op.
+- Stable recipe-identifier tie-breaking makes planning independent of database
+  row order when seeded scores collide.
+
 ## Smoke and cost checks
 
 For later releases, verify the changed production surface and continue to
@@ -126,6 +139,10 @@ monitor:
 - an unauthenticated `/v1/session` request is rejected;
 - the household login reaches the private view and shows Chris and Alex;
 - signing out returns to the private sign-in screen;
+- the production stack has exactly one enabled weekly plan schedule at Friday
+  17:00 in the `Europe/London` timezone;
+- after the first scheduled run, the next Monday-to-Sunday draft exists once,
+  with no duplicate or replacement when a draft already existed;
 - the USD 8 and USD 15 budget subscriptions are confirmed;
 - the production stack has one Aurora writer, zero readers, and a 0-1 ACU
   range; and

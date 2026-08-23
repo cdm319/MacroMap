@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 4d complete
+Status: Approved implementation sequence; Phase 4e complete
 Last reviewed: 2026-08-23
 
 ## Delivery principles
@@ -39,7 +39,10 @@ Current progress:
   consolidates compatible units and reliable ingredient identities, and
   updates after every plan change. Ambiguous units remain separate and visible
   for human review.
-- Phase 4e, the remaining Phase 5 work, and Phase 6 have not started.
+- Phase 4e is complete. Planner tie-breaking has an identifier fallback, and a
+  single DST-aware Friday schedule creates the next week's draft only when it
+  does not already exist. Retries and concurrent creation remain idempotent.
+- Phase 5 and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
 
@@ -160,9 +163,8 @@ Deliverables:
   canonical-ingredient consolidation; solid household measures are reconciled
   in grams while true liquids remain in millilitres. Ordering is deterministic
   and quantities that cannot be safely combined remain visibly marked.
-- **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic
-  tie-breaking, exact grocery reconciliation to snapshots, and idempotent
-  Friday 17:00 `Europe/London` draft generation.
+- **4e — Hardening:** stable deterministic tie-breaking and idempotent Friday
+  17:00 `Europe/London` draft generation through the bounded planner Lambda.
 
 Exit criteria:
 
@@ -171,7 +173,6 @@ Exit criteria:
 - golden tests cover the full priority order, meal-type repetition, impossible
   targets, deterministic tie-breaking, pinned meals, and DST;
 - the scheduler cannot create duplicate weekly drafts;
-- grocery totals exactly reconcile to planned recipe snapshots; and
 - no AI call occurs during ordinary plan generation.
 
 ## Phase 5: Review, conversational revision, and active week
@@ -180,7 +181,8 @@ Deliverables:
 
 - structured interpretation of conversational revisions;
 - minimal-change re-planning and a consequential-change summary;
-- draft approval and active grocery list;
+- draft approval with immutable recipe snapshots and an active grocery list
+  reconciled exactly to those snapshots;
 - preservation of grocery additions, overrides, deletions, and checked state;
 - past-meal freezing with current/future edits; and
 - approved-plan history.

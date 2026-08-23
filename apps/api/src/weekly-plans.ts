@@ -11,6 +11,7 @@ import {
 } from '@macromap/contracts';
 import {
   WeeklyPlanVersionConflictError,
+  type StoredWeeklyPlan,
   type WeeklyPlanContext,
   type WeeklyPlanRepository,
 } from '@macromap/database';
@@ -24,6 +25,42 @@ import {
   type GeneratedWeeklyPlan,
 } from '@macromap/domain';
 import { databaseErrorResponse, errorResponse, jsonResponse } from './http.js';
+
+export class MacroTargetsRequiredError extends Error {
+  public constructor() {
+    super('Set macro targets for every profile before generating a plan.');
+    this.name = 'MacroTargetsRequiredError';
+  }
+}
+
+export async function generateWeeklyDraft(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  weekStart: string,
+  options: {
+    readonly current: GeneratedWeeklyPlan | undefined;
+    readonly expectedVersion: number | undefined;
+    readonly preservePins: boolean;
+  },
+): Promise<StoredWeeklyPlan | undefined> {
+  const context = await repository.loadContext(subject, weekStart);
+  if (context === undefined) return undefined;
+
+  const people = context.people.filter(hasMacroTargets);
+  if (people.length !== context.people.length) {
+    throw new MacroTargetsRequiredError();
+  }
+  const plan = generateWeeklyPlan({
+    ...context,
+    fixedSlots:
+      options.preservePins && options.current !== undefined
+        ? pinnedSlots(options.current)
+        : [],
+    people,
+    weekStart,
+  });
+  return repository.replace(subject, plan, options.expectedVersion);
+}
 
 export async function handleWeeklyPlanRequest(
   repository: WeeklyPlanRepository,
@@ -154,39 +191,11 @@ async function generatePlan(
   try {
     const current = await repository.find(subject, weekStart);
     assertDraftVersion(current, request.data.version);
-    const context = await repository.loadContext(subject, weekStart);
-    if (context === undefined) {
-      return errorResponse(
-        403,
-        'ACCOUNT_NOT_BOOTSTRAPPED',
-        'This account has not been connected to MacroMap yet.',
-        requestId,
-      );
-    }
-    const people = context.people.filter(hasMacroTargets);
-    if (people.length !== context.people.length) {
-      return errorResponse(
-        422,
-        'MACRO_TARGETS_REQUIRED',
-        'Set macro targets for every profile before generating a plan.',
-        requestId,
-      );
-    }
-
-    const plan = generateWeeklyPlan({
-      ...context,
-      fixedSlots:
-        request.data.preservePins && current !== undefined
-          ? pinnedSlots(current)
-          : [],
-      people,
-      weekStart,
+    const stored = await generateWeeklyDraft(repository, subject, weekStart, {
+      current,
+      expectedVersion: request.data.version,
+      preservePins: request.data.preservePins,
     });
-    const stored = await repository.replace(
-      subject,
-      plan,
-      request.data.version,
-    );
     if (stored === undefined) {
       return errorResponse(
         403,
@@ -197,6 +206,14 @@ async function generatePlan(
     }
     return validatedPlanResponse(stored, requestId);
   } catch (error) {
+    if (error instanceof MacroTargetsRequiredError) {
+      return errorResponse(
+        422,
+        'MACRO_TARGETS_REQUIRED',
+        error.message,
+        requestId,
+      );
+    }
     if (error instanceof WeeklyPlanVersionConflictError) {
       return versionConflict(requestId);
     }

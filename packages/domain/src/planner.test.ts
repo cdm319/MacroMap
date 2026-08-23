@@ -160,6 +160,18 @@ describe('weekly planner', () => {
     );
   });
 
+  it('uses recipe identifiers to break seeded hash collisions', () => {
+    const recipes = [79_599, 262_382].map((id) =>
+      recipe(id, `Recipe ${id}`, 'breakfast', breakfast.nutrition, {
+        mealTypes: ['breakfast', 'lunch', 'dinner'],
+      }),
+    );
+
+    expect(generateWeeklyPlan(planningInput(recipes))).toEqual(
+      generateWeeklyPlan(planningInput([...recipes].reverse())),
+    );
+  });
+
   it('uses five distinct dinners and avoids recent dinners when equivalents exist', () => {
     const dinners = Array.from({ length: 8 }, (_, index) =>
       recipe(index + 10, `Dinner ${index + 1}`, 'dinner', dinnerNutrition),

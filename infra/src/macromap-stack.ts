@@ -13,6 +13,7 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as lambdaNodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
@@ -21,6 +22,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3Deployment from 'aws-cdk-lib/aws-s3-deployment';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import {
   CorsHttpMethod,
   HttpApi,
@@ -213,6 +215,35 @@ export class MacroMapStack extends Stack {
       },
     );
     database.grantDataApiAccess(plannerFunction);
+    const plannerScheduleRole = new iam.Role(this, 'PlannerScheduleRole', {
+      assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
+      inlinePolicies: {
+        InvokePlanner: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              actions: ['lambda:InvokeFunction'],
+              resources: [plannerFunction.functionArn],
+            }),
+          ],
+        }),
+      },
+    });
+    new scheduler.CfnSchedule(this, 'WeeklyPlanSchedule', {
+      description: "Generate next week's MacroMap draft every Friday.",
+      flexibleTimeWindow: { mode: 'OFF' },
+      scheduleExpression: 'cron(0 17 ? * FRI *)',
+      scheduleExpressionTimezone: 'Europe/London',
+      state: 'ENABLED',
+      target: {
+        arn: plannerFunction.functionArn,
+        input: JSON.stringify({ kind: 'weekly-plan-schedule' }),
+        retryPolicy: {
+          maximumEventAgeInSeconds: 3_600,
+          maximumRetryAttempts: 2,
+        },
+        roleArn: plannerScheduleRole.roleArn,
+      },
+    });
 
     const api = new HttpApi(this, 'Api', {
       corsPreflight: {

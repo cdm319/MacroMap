@@ -19,6 +19,8 @@ import {
   weeklyPlanDiagnosticSchema,
   weeklyPlanMutationSchema,
   weeklyPlanPortionSchema,
+  weeklyPlanRevisionIntentSchema,
+  weeklyPlanRevisionRequestSchema,
   weeklyPlanSchema,
 } from './index.js';
 
@@ -566,6 +568,35 @@ describe('shared API contracts', () => {
     };
 
     expect(weeklyPlanHistorySchema.parse(history)).toEqual(history);
+  });
+
+  it('bounds conversational revision requests and structured intents', () => {
+    expect(
+      weeklyPlanRevisionRequestSchema.parse({
+        instruction: 'Less chicken this week.',
+        version: 3,
+      }),
+    ).toEqual({ instruction: 'Less chicken this week.', version: 3 });
+    expect(
+      weeklyPlanRevisionIntentSchema.parse({
+        confidence: 'high',
+        operations: [
+          {
+            maximumOccurrences: 2,
+            recipeIds: ['00000000-0000-4000-8000-000000000201'],
+            type: 'limit-recipes',
+          },
+        ],
+        schemaVersion: 1,
+        summary: 'Reduce chicken by one meal.',
+      }),
+    ).toMatchObject({ confidence: 'high', schemaVersion: 1 });
+    expect(() =>
+      weeklyPlanRevisionRequestSchema.parse({
+        instruction: 'x'.repeat(501),
+        version: 3,
+      }),
+    ).toThrow();
   });
 
   it('accepts a provisional grocery list tied to one plan version', () => {

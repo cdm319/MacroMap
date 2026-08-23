@@ -114,8 +114,11 @@ export interface GeneratedWeeklyPlan {
 }
 
 export interface WeeklyPlanningInput {
+  readonly allowedRecipeIds?: ReadonlyArray<string>;
+  readonly excludedRecipeIds?: ReadonlyArray<string>;
   readonly fixedSlots?: ReadonlyArray<FixedPlanningSlot>;
   readonly people: ReadonlyArray<PlanningPerson>;
+  readonly preferredSlots?: ReadonlyArray<FixedPlanningSlot>;
   readonly recentDinnerRecipeIds: ReadonlyArray<string>;
   readonly recipes: ReadonlyArray<PlanningRecipe>;
   readonly snackReserve: number;
@@ -171,6 +174,7 @@ interface PlanState {
   readonly historyPenalty: number;
   readonly ingredientReuse: number;
   readonly macroScore: MacroScore;
+  readonly changedRecipes: number;
   readonly mealCountsByType: Readonly<
     Record<MealType, ReadonlyMap<string, number>>
   >;
@@ -192,21 +196,29 @@ export function generateWeeklyPlan(
   validateInput(input);
 
   const preparedRecipes = input.recipes.map(prepareRecipe);
-  const candidates = new Map(
+  const allCandidates = new Map(
     mealTypes.map((mealType) => [
       mealType,
       createCandidates(input, mealType, preparedRecipes),
     ]),
   );
-  const fixed = fixedPlan(input, candidates);
+  const candidates = planningCandidates(input, allCandidates);
+  const fixed = fixedPlan(input, allCandidates);
+  const preferred = preferredRecipeIds(input);
   const recentDinnerIds = new Set(input.recentDinnerRecipeIds);
-  const initialState = createState(fixed.meals, input, recentDinnerIds);
+  const initialState = createState(
+    fixed.meals,
+    input,
+    recentDinnerIds,
+    preferred,
+  );
   const variedPlan = search(
     input,
     candidates,
     fixed.meals,
     initialState,
     recentDinnerIds,
+    preferred,
     true,
   );
   const winner =
@@ -220,6 +232,7 @@ export function generateWeeklyPlan(
             fixed.meals,
             initialState,
             recentDinnerIds,
+            preferred,
             false,
           ),
         );
@@ -360,6 +373,7 @@ function search(
   fixedMeals: ReadonlyArray<Candidate | null | undefined>,
   initialState: PlanState,
   recentDinnerIds: ReadonlySet<string>,
+  preferredRecipeIds: ReadonlyArray<string | null | undefined>,
   enforceVariation: boolean,
 ): PlanState {
   let states: ReadonlyArray<PlanState> = [initialState];
@@ -388,6 +402,7 @@ function search(
           candidate,
           input,
           recentDinnerIds,
+          preferredRecipeIds,
         );
         keepBestState(best, {
           candidate,
@@ -521,7 +536,13 @@ function betterMacroPlan(
   variedPlan: PlanState,
   relaxedPlan: PlanState,
 ): PlanState {
-  return scoreState(variedPlan)[0]! <= scoreState(relaxedPlan)[0]!
+  const variedScore = scoreState(variedPlan);
+  const relaxedScore = scoreState(relaxedPlan);
+  const preferredRecipesMatter =
+    variedPlan.changedRecipes > 0 || relaxedPlan.changedRecipes > 0;
+  return (preferredRecipesMatter
+    ? compareScores(variedScore, relaxedScore)
+    : variedScore[0]! - relaxedScore[0]!) <= 0
     ? variedPlan
     : relaxedPlan;
 }
@@ -702,6 +723,7 @@ function proposeMeal(
   meal: Candidate | null,
   input: WeeklyPlanningInput,
   recentDinnerIds: ReadonlySet<string>,
+  preferredRecipeIds: ReadonlyArray<string | null | undefined>,
 ): PlanState {
   const meals = [...state.meals];
   meals[slotIndex] = meal;
@@ -728,6 +750,10 @@ function proposeMeal(
     breakfastLunchRepetition:
       state.breakfastLunchRepetition +
       (meal !== null && mealType !== 'dinner' ? repetitionIncrease : 0),
+    changedRecipes:
+      state.changedRecipes -
+      recipeChange(state.meals[slotIndex], preferredRecipeIds[slotIndex]) +
+      recipeChange(meal, preferredRecipeIds[slotIndex]),
     dayMacroScores,
     dinnerRepetition:
       state.dinnerRepetition +
@@ -800,6 +826,7 @@ function createState(
   meals: ReadonlyArray<Candidate | null | undefined>,
   input: WeeklyPlanningInput,
   recentDinnerIds: ReadonlySet<string>,
+  preferredRecipeIds: ReadonlyArray<string | null | undefined>,
 ): PlanState {
   const dayMacroScores = Array.from({ length: daysPerWeek }, (_, dayIndex) =>
     dayMacroScore(meals, input, dayIndex),
@@ -829,6 +856,11 @@ function createState(
         variationTargets.breakfast.maximumUses,
       ) +
       repeatedUses(mealCountsByType.lunch, variationTargets.lunch.maximumUses),
+    changedRecipes: meals.reduce(
+      (total, meal, index) =>
+        total + recipeChange(meal, preferredRecipeIds[index]),
+      0,
+    ),
     dayMacroScores,
     dinnerRepetition: repeatedUses(mealCountsByType.dinner, 1),
     flavourRepetition: flavourRepetition(meals),
@@ -851,6 +883,7 @@ function createState(
 function scoreState(state: PlanState): ReadonlyArray<number> {
   return [
     roundScore(state.macroScore.guardrail),
+    state.changedRecipes,
     state.sameDayRepetition,
     state.dinnerRepetition,
     state.breakfastLunchRepetition,
@@ -860,6 +893,54 @@ function scoreState(state: PlanState): ReadonlyArray<number> {
     -state.ingredientReuse,
     state.tieBreaker,
   ];
+}
+
+function planningCandidates(
+  input: WeeklyPlanningInput,
+  candidates: ReadonlyMap<MealType, ReadonlyArray<Candidate>>,
+): ReadonlyMap<MealType, ReadonlyArray<Candidate>> {
+  const allowed =
+    input.allowedRecipeIds === undefined
+      ? undefined
+      : new Set(input.allowedRecipeIds);
+  const excluded = new Set(input.excludedRecipeIds ?? []);
+  return new Map(
+    mealTypes.map((mealType) => [
+      mealType,
+      candidates
+        .get(mealType)!
+        .filter(
+          ({ recipe }) =>
+            (allowed === undefined || allowed.has(recipe.id)) &&
+            !excluded.has(recipe.id),
+        ),
+    ]),
+  );
+}
+
+function preferredRecipeIds(
+  input: WeeklyPlanningInput,
+): ReadonlyArray<string | null | undefined> {
+  const preferred = Array.from(
+    { length: slotsPerWeek },
+    (): string | null | undefined => undefined,
+  );
+  for (const slot of input.preferredSlots ?? []) {
+    const index = planSlotIndex(input.weekStart, slot.date, slot.mealType);
+    if (preferred[index] !== undefined) {
+      throw new RangeError('A weekly plan slot can be preferred only once.');
+    }
+    preferred[index] = slot.meal?.recipeId ?? null;
+  }
+  return preferred;
+}
+
+function recipeChange(
+  meal: Candidate | null | undefined,
+  preferredRecipeId: string | null | undefined,
+): number {
+  if (meal === undefined || preferredRecipeId === undefined) return 0;
+  return (meal?.recipe.id ?? null) === preferredRecipeId ? 0 : 1;
 }
 
 function dayMacroScore(

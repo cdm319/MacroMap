@@ -175,6 +175,13 @@ The weekly draft supports both:
 Instructions such as "less chicken this week" apply only to that week and do
 not become permanent preferences.
 
+Conversational revision is available only while reviewing the current draft.
+It supports direct meal replacement, broad recipe limits such as "less
+chicken", and explicit per-person portion changes. Ambiguous or unsupported
+requests ask for human review rather than guessing. AI interprets the request;
+deterministic application code remains responsible for recipe selection,
+macros, portions, pins, and persistence.
+
 When processing a change, the planner:
 
 1. Applies the explicitly requested change.

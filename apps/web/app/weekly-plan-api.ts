@@ -6,12 +6,15 @@ import {
   weeklyPlanGenerateRequestSchema,
   weeklyPlanHistorySchema,
   weeklyPlanMutationSchema,
+  weeklyPlanRevisionRequestSchema,
+  weeklyPlanRevisionResponseSchema,
   weeklyPlanSchema,
   type GroceryList,
   type GroceryListMutation,
   type WeeklyPlan,
   type WeeklyPlanHistory,
   type WeeklyPlanMutation,
+  type WeeklyPlanRevisionResponse,
 } from '@macromap/contracts';
 import { apiRequest, type ApiConfig } from './api-client';
 
@@ -128,6 +131,25 @@ export async function updateWeeklyPlan(
     },
   );
   return weeklyPlanSchema.parse(await response.json());
+}
+
+export async function reviseWeeklyPlan(
+  config: ApiConfig,
+  weekStart: string,
+  instruction: string,
+  version: number,
+): Promise<WeeklyPlanRevisionResponse> {
+  const body = weeklyPlanRevisionRequestSchema.parse({ instruction, version });
+  const response = await apiRequest(
+    config,
+    `${config.baseUrl}/v1/weekly-plans/${weekStart}/revise`,
+    {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    },
+  );
+  return weeklyPlanRevisionResponseSchema.parse(await response.json());
 }
 
 async function responseError(response: Response): Promise<Error> {

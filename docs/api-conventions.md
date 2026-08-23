@@ -1,6 +1,6 @@
 # API conventions
 
-Status: Phase 5b implemented
+Status: Phase 5c implemented
 Last reviewed: 2026-08-23
 
 ## Phase 1 session endpoint
@@ -276,6 +276,17 @@ content remains stored with the import.
   and commits all three changes atomically. A concurrent draft change returns
   `409 PLAN_VERSION_CONFLICT`; repeat approval returns
   `409 PLAN_ALREADY_APPROVED`.
+- `POST /v1/weekly-plans/{weekStart}/revise` accepts a trimmed free-text
+  `instruction` of at most 500 characters and the current draft `version`.
+  OpenAI translates it into at most four constrained operations; MacroMap then
+  validates all referenced dates, profiles, recipes, meal types, pins, and
+  serving values before deterministic minimal-change planning. The response
+  contains the versioned draft, a short interpretation summary, and the exact
+  meal or portion changes. Low-confidence or unsupported requests return
+  `422 REVISION_NEEDS_REVIEW` without changing the draft. Provider failure
+  returns `503 AI_UNAVAILABLE`, the monthly application ceiling returns
+  `429 AI_BUDGET_REACHED`, and stale versions return
+  `409 PLAN_VERSION_CONFLICT`.
 - `GET /v1/weekly-plans/{weekStart}/grocery-list` returns a discriminated
   response. `kind: provisional` derives items from the exact draft version.
   `kind: active` returns the independently versioned stored list created from
@@ -326,4 +337,5 @@ Friday schedule invokes the same deterministic application path and creates
 the next week's draft only when one does not already exist. Phase 5a implements
 approval, immutable meal snapshots, and persistent grocery edits. Phase 5b adds
 approved-plan history and safe current/future edits based on those snapshots.
-Conversational revision follows in 5c.
+Phase 5c adds bounded conversational revision of the current draft; ordinary
+generation remains deterministic and makes no AI call.

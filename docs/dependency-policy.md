@@ -20,6 +20,7 @@ The Phase 1 baseline is deliberately small:
 - Drizzle ORM and `pg` for the schema, local PostgreSQL adapter, and tests;
 - the AWS RDS Data API client for the production repository;
 - the AWS S3 client and request presigner for private recipe photos;
+- the AWS SSM client for the planner's encrypted OpenAI API key;
 - AWS Lambda TypeScript definitions for handler boundaries;
 - AWS CDK and Constructs for production infrastructure and assertions;
 - TypeScript, ESLint, and Prettier for static quality checks;
@@ -35,6 +36,12 @@ dependency is approved.
 The S3 client and presigner are official modular AWS SDK packages. They are
 bundled only into the API Lambda and replace substantially more error-prone
 custom Signature Version 4 code; they add no provider or standing charge.
+
+The SSM client is likewise an official modular AWS SDK package and is bundled
+only into the planner Lambda. It reads one named SecureString and avoids custom
+AWS request signing. Zod is a direct API dependency because provider responses
+are validated at that external boundary. Neither addition creates a standing
+service charge or install script.
 
 No UI framework, state manager, HTTP client, date library, decimal library,
 planner solver, analytics SDK, monitoring agent, or paid-service SDK is approved

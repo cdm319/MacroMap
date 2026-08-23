@@ -10,11 +10,14 @@ import {
   weeklyPlanGenerateRequestSchema,
   weeklyPlanHistorySchema,
   weeklyPlanMutationSchema,
+  weeklyPlanRevisionRequestSchema,
+  weeklyPlanRevisionResponseSchema,
   weeklyPlanSchema,
   type WeeklyPlanMutation,
 } from '@macromap/contracts';
 import {
   GroceryListVersionConflictError,
+  AiBudgetExceededError,
   WeeklyPlanApprovedError,
   WeeklyPlanVersionConflictError,
   type StoredWeeklyPlan,
@@ -33,12 +36,17 @@ import {
   reviseActiveWeek,
   setWeeklyPlanMealPinned,
   setWeeklyPlanMealPortion,
+  reviseWeeklyPlan,
   unpinPlan,
   visibleGroceryItems,
   type FixedPlanningSlot,
   type GeneratedWeeklyPlan,
 } from '@macromap/domain';
 import { databaseErrorResponse, errorResponse, jsonResponse } from './http.js';
+import {
+  OpenAiRevisionError,
+  type WeeklyPlanRevisionInterpreter,
+} from './openai-revisions.js';
 
 export class MacroTargetsRequiredError extends Error {
   public constructor() {
@@ -81,6 +89,7 @@ export async function handleWeeklyPlanRequest(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
   subject: string,
   requestId: string,
+  revisions?: WeeklyPlanRevisionInterpreter,
 ): Promise<APIGatewayProxyStructuredResultV2> {
   if (event.routeKey === 'GET /v1/weekly-plans') {
     return getPlanHistory(repository, subject, requestId);
@@ -110,10 +119,134 @@ export async function handleWeeklyPlanRequest(
   if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/generate') {
     return generatePlan(repository, event, subject, weekStart, requestId);
   }
+  if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/revise') {
+    return revisePlan(
+      repository,
+      event,
+      subject,
+      weekStart,
+      requestId,
+      revisions,
+    );
+  }
   if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/approve') {
     return approvePlan(repository, event, subject, weekStart, requestId);
   }
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
+}
+
+async function revisePlan(
+  repository: WeeklyPlanRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  subject: string,
+  weekStart: string,
+  requestId: string,
+  interpreter: WeeklyPlanRevisionInterpreter | undefined,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const request = weeklyPlanRevisionRequestSchema.safeParse(
+    parseBody(event.body),
+  );
+  if (!request.success) return invalidPlanChange(requestId);
+  if (interpreter === undefined) {
+    return errorResponse(
+      503,
+      'AI_UNAVAILABLE',
+      'Conversational revision is unavailable.',
+      requestId,
+    );
+  }
+
+  try {
+    const current = await repository.find(subject, weekStart);
+    if (current === undefined) {
+      return errorResponse(
+        404,
+        'PLAN_NOT_FOUND',
+        'No draft has been generated for this week yet.',
+        requestId,
+      );
+    }
+    assertDraftVersion(current, request.data.version);
+    const context = await repository.loadContext(subject, weekStart);
+    if (context === undefined) {
+      return errorResponse(
+        403,
+        'ACCOUNT_NOT_BOOTSTRAPPED',
+        'This account has not been connected to MacroMap yet.',
+        requestId,
+      );
+    }
+    const people = context.people.filter(hasMacroTargets);
+    if (people.length !== context.people.length) {
+      throw new MacroTargetsRequiredError();
+    }
+
+    const intent = await interpreter.interpret(
+      subject,
+      request.data.instruction,
+      current,
+      context,
+    );
+    const revised = reviseWeeklyPlan(
+      { ...context, people, weekStart },
+      current,
+      intent,
+    );
+    const stored =
+      revised.changes.length === 0
+        ? current
+        : await repository.replace(subject, revised.plan, request.data.version);
+    if (stored === undefined) {
+      return errorResponse(
+        403,
+        'ACCOUNT_NOT_BOOTSTRAPPED',
+        'This account has not been connected to MacroMap yet.',
+        requestId,
+      );
+    }
+    const response = weeklyPlanRevisionResponseSchema.safeParse({
+      changes: revised.changes,
+      plan: stored,
+      summary: intent.summary,
+    });
+    if (response.success) return jsonResponse(200, response.data);
+    throw new Error('The conversational revision response is invalid.');
+  } catch (error) {
+    if (error instanceof AiBudgetExceededError) {
+      return errorResponse(429, 'AI_BUDGET_REACHED', error.message, requestId);
+    }
+    if (error instanceof OpenAiRevisionError) {
+      return errorResponse(503, 'AI_UNAVAILABLE', error.message, requestId);
+    }
+    if (error instanceof MacroTargetsRequiredError) {
+      return errorResponse(
+        422,
+        'MACRO_TARGETS_REQUIRED',
+        error.message,
+        requestId,
+      );
+    }
+    if (error instanceof WeeklyPlanVersionConflictError) {
+      return versionConflict(requestId);
+    }
+    if (error instanceof WeeklyPlanApprovedError) {
+      return planAlreadyApproved(requestId);
+    }
+    if (error instanceof RangeError) {
+      return errorResponse(
+        422,
+        'REVISION_NEEDS_REVIEW',
+        error.message,
+        requestId,
+      );
+    }
+    return databaseErrorResponse(
+      error,
+      'weekly_plan_revision_failed',
+      requestId,
+      'MacroMap could not revise this weekly plan.',
+    );
+  }
 }
 
 async function getPlanHistory(

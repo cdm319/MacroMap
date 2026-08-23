@@ -86,6 +86,7 @@ describe('approved infrastructure foundation', () => {
       'PATCH /v1/weekly-plans/{weekStart}',
       'POST /v1/weekly-plans/{weekStart}/approve',
       'POST /v1/weekly-plans/{weekStart}/generate',
+      'POST /v1/weekly-plans/{weekStart}/revise',
     ]) {
       template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
         AuthorizationType: 'JWT',
@@ -119,6 +120,27 @@ describe('approved infrastructure foundation', () => {
         'Fn::GetAtt': [Match.stringLikeRegexp('^PlannerFunction'), 'Arn'],
       },
     });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: {
+        Variables: {
+          OPENAI_API_KEY_PARAMETER_NAME: '/macromap/production/openai-api-key',
+        },
+      },
+      MemorySize: 1024,
+    });
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: 'ssm:GetParameter',
+            Resource: Match.anyValue(),
+          }),
+        ]),
+      },
+    });
+    expect(
+      JSON.stringify(template.findResources('AWS::IAM::Policy')),
+    ).toContain('parameter/macromap/production/openai-api-key');
   });
 
   it('runs one bounded Friday schedule in the London timezone', () => {

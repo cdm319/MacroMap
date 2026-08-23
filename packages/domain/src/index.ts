@@ -30,3 +30,4 @@ export * from './active-week.js';
 export * from './grocery-list.js';
 export * from './nutrition.js';
 export * from './planner.js';
+export * from './weekly-plan-revision.js';

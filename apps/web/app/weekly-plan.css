@@ -72,6 +72,63 @@
   color: #79352d;
 }
 
+.plan-revision,
+.plan-revision-result {
+  margin-bottom: 1.5rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid rgb(35 67 50 / 14%);
+  border-radius: 1rem;
+  background: var(--color-surface);
+}
+
+.plan-revision label {
+  display: block;
+  margin-bottom: 0.55rem;
+  font-weight: 750;
+}
+
+.plan-revision > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+.plan-revision textarea {
+  min-width: 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid rgb(35 67 50 / 18%);
+  border-radius: 0.65rem;
+  background: white;
+  color: var(--color-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.plan-revision .primary-button {
+  margin: 0;
+}
+
+.plan-revision small {
+  display: block;
+  margin-top: 0.45rem;
+  color: var(--color-muted);
+}
+
+.plan-revision-result {
+  background: #eff3e6;
+  color: var(--color-primary);
+}
+
+.plan-revision-result p,
+.plan-revision-result ul {
+  margin: 0.45rem 0 0;
+}
+
+.plan-revision-result ul {
+  padding-left: 1.2rem;
+}
+
 .plan-state,
 .plan-notes,
 .plan-ready-note {
@@ -664,6 +721,10 @@
 }
 
 @media (max-width: 44rem) {
+  .plan-revision > div {
+    grid-template-columns: 1fr;
+  }
+
   .grocery-list ul {
     grid-template-columns: 1fr;
   }

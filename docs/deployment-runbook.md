@@ -1,6 +1,6 @@
 # MacroMap production deployment runbook
 
-Status: Phase 5b pre-release
+Status: Phase 5c pre-release
 Last reviewed: 2026-08-23
 
 ## Boundaries
@@ -64,6 +64,12 @@ existing data. Do not reapply it to production.
 Phase 5b reuses those columns and rows. It has no database schema or manual data
 operation.
 
+Phase 5c requires the reviewed additive
+`packages/database/sql/updates/008-ai-calls.sql` update before its application
+code is merged. It creates an empty per-household AI usage ledger and its lookup
+index. It does not transform existing data. Apply it once, verify the table and
+index, then do not reapply it.
+
 The expected USD 2-6 monthly cost envelope is now live. The
 database-not-pausing failure case remains approximately USD 51 per month. Check
 current official prices and the PR's cost classification before merging. The
@@ -82,6 +88,11 @@ repository has one deployment variable:
 
 `MACROMAP_BUDGET_EMAIL` is an environment secret for the USD 8 and USD 15 budget
 notifications. Never store its value in the repository.
+
+Phase 5c also expects `/macromap/production/openai-api-key` to exist as an SSM
+Standard SecureString in `eu-west-2`. The key is an owner-managed runtime secret,
+not a GitHub variable or secret, and the deployment role does not need to read
+it. The planner Lambda can decrypt only that named parameter.
 
 The account-level GitHub OIDC provider for `token.actions.githubusercontent.com`
 and CDK bootstrap stacks in `eu-west-2` and `us-east-1` must already exist. The

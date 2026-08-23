@@ -38,6 +38,7 @@ import {
   APPLICATION_NAME,
   APPROVED_COST_GUARDRAILS,
   DATABASE_NAME,
+  OPENAI_API_KEY_PARAMETER_NAME,
   PRODUCTION_REGION,
   ROOT_DOMAIN,
 } from './config.js';
@@ -202,6 +203,7 @@ export class MacroMapStack extends Stack {
           DATABASE_NAME,
           DATABASE_RESOURCE_ARN: database.clusterArn,
           DATABASE_SECRET_ARN: database.secret!.secretArn,
+          OPENAI_API_KEY_PARAMETER_NAME,
         },
         handler: 'handler',
         logGroup: plannerLogGroup,
@@ -215,6 +217,14 @@ export class MacroMapStack extends Stack {
       },
     );
     database.grantDataApiAccess(plannerFunction);
+    plannerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          `arn:${this.partition}:ssm:${this.region}:${this.account}:parameter${OPENAI_API_KEY_PARAMETER_NAME}`,
+        ],
+      }),
+    );
     const plannerScheduleRole = new iam.Role(this, 'PlannerScheduleRole', {
       assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
       inlinePolicies: {
@@ -371,6 +381,15 @@ export class MacroMapStack extends Stack {
       ),
       methods: [HttpMethod.POST],
       path: '/v1/weekly-plans/{weekStart}/generate',
+    });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
+        'WeeklyPlanRevisionIntegration',
+        plannerFunction,
+      ),
+      methods: [HttpMethod.POST],
+      path: '/v1/weekly-plans/{weekStart}/revise',
     });
     api.addRoutes({
       authorizer,

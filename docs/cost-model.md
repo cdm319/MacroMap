@@ -79,8 +79,8 @@ million output tokens. At 5,000 input tokens and 1,000 output tokens, one call
 costs approximately USD 0.0022. One hundred calls of that size cost
 approximately USD 0.22 before any validation retries.
 
-No live AI path is part of the completed Phase 3. This budget remains reserved
-for later approved AI features, including conversational plan revisions.
+Phase 5c uses this budget for conversational draft revisions. Ordinary planning
+remains deterministic and makes no AI call.
 
 AI calls are limited by:
 
@@ -108,6 +108,16 @@ same weekly-plan and grocery-list rows. Active-week reconciliation runs only on
 an explicit edit, and history adds one small indexed database read. It adds no
 resource, schema, provider, schedule, or standing compute, so its cost
 classification is `none`.
+
+Phase 5c adds one authenticated route to the existing bounded planner Lambda,
+one Standard SSM SecureString parameter supplied by the owner, and a small
+Aurora usage ledger. Each request sends at most 500 bounded recipe summaries,
+allows at most 800 output tokens, and retries once only when structured output
+is invalid. Before each attempt the application reserves its conservative
+maximum cost against a USD 5 UTC-calendar-month ceiling. Failed reservations
+remain charged at that maximum; successful and structurally invalid responses
+record actual token-derived cost. The cost classification is `increase` within
+the already approved AI allowance, with no always-on compute.
 
 The matching OpenAI project budget must be configured before live AI is
 enabled. The application ceiling blocks further optional AI calls for the

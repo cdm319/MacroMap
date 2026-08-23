@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 5b implemented
+Status: Approved implementation sequence; Phase 5c implemented
 Last reviewed: 2026-08-23
 
 ## Delivery principles
@@ -48,14 +48,19 @@ Current progress:
   checked state. The owner applied and verified the additive
   `007-active-week.sql` production schema update on 23 August 2026; release now
   runs on that schema.
-- Phase 5b is implemented in source. Today's and future approved meals support
+- Phase 5b is complete. Today's and future approved meals support
   direct recipe replacement and human portion changes. Each change updates
   only the affected snapshot, recalculates macros from approved snapshots, and
   reconciles the grocery list while retaining additions, overrides, removals,
   and checked state. Past meals are read-only, and approved weeks are available
-  from plan history. This slice needs no database schema update and awaits
-  review and merge.
-- Phase 5c and Phase 6 have not started.
+  from plan history. This slice needed no database schema update.
+- Phase 5c is implemented in source. A bounded OpenAI interpretation step turns
+  free text into a strict, versioned intent; deterministic code validates and
+  applies the smallest viable draft change. The USD 5 monthly application
+  ceiling is reserved before every attempt and usage is recorded. This slice
+  awaits its additive `008-ai-calls.sql` production schema update, review, and
+  merge.
+- Phase 6 has not started.
 
 ## Phase 0: Repository and contracts
 
@@ -210,7 +215,10 @@ Delivery slices:
   expose approved plan history. Implemented without another table or schema
   update.
 - **5c — Conversational revision:** bounded structured AI interpretation,
-  deterministic validation, and the smallest viable plan change.
+  deterministic validation, and the smallest viable plan change. Implemented
+  with a 500-recipe limit, no provider-side response storage, one retry only
+  for invalid structured output, and an application-enforced USD 5 monthly
+  ceiling.
 
 Exit criteria:
 

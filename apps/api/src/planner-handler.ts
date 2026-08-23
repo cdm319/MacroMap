@@ -3,11 +3,17 @@ import type {
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
 import {
+  createDataApiAiCallRepository,
   createDataApiWeeklyPlanRepository,
   type WeeklyPlanRepository,
 } from '@macromap/database';
-import { dataApiConfig } from './environment.js';
+import { dataApiConfig, requireEnvironment } from './environment.js';
 import { errorResponse } from './http.js';
+import { createOpenAiApiKeyProvider } from './openai-api-key.js';
+import {
+  createOpenAiRevisionInterpreter,
+  type WeeklyPlanRevisionInterpreter,
+} from './openai-revisions.js';
 import {
   generateScheduledWeeklyDrafts,
   isWeeklyPlanScheduleEvent,
@@ -17,11 +23,13 @@ import {
 import { handleWeeklyPlanRequest } from './weekly-plans.js';
 
 let repository: WeeklyPlanRepository | undefined;
+let revisionInterpreter: WeeklyPlanRevisionInterpreter | undefined;
 
 export async function handlePlannerRequest(
   plans: WeeklyPlanRepository,
   event: APIGatewayProxyEventV2WithJWTAuthorizer | WeeklyPlanScheduleEvent,
   now: Date = new Date(),
+  revisions?: WeeklyPlanRevisionInterpreter,
 ): Promise<APIGatewayProxyStructuredResultV2 | ScheduledPlanResult> {
   if (isWeeklyPlanScheduleEvent(event)) {
     const result = await generateScheduledWeeklyDrafts(plans, now);
@@ -41,12 +49,24 @@ export async function handlePlannerRequest(
       requestId,
     );
   }
-  return handleWeeklyPlanRequest(plans, event, subject, requestId);
+  return handleWeeklyPlanRequest(plans, event, subject, requestId, revisions);
 }
 
 export async function handler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer | WeeklyPlanScheduleEvent,
 ): Promise<APIGatewayProxyStructuredResultV2 | ScheduledPlanResult> {
-  repository ??= createDataApiWeeklyPlanRepository(dataApiConfig());
-  return handlePlannerRequest(repository, event);
+  const database = dataApiConfig();
+  repository ??= createDataApiWeeklyPlanRepository(database);
+  revisionInterpreter ??= createOpenAiRevisionInterpreter({
+    calls: createDataApiAiCallRepository(database),
+    getApiKey: createOpenAiApiKeyProvider(
+      requireEnvironment('OPENAI_API_KEY_PARAMETER_NAME'),
+    ),
+  });
+  return handlePlannerRequest(
+    repository,
+    event,
+    new Date(),
+    revisionInterpreter,
+  );
 }

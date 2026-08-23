@@ -1,12 +1,15 @@
 import {
+  AiBudgetExceededError,
   WeeklyPlanVersionConflictError,
   type StoredWeeklyPlan,
   type WeeklyPlanContext,
   type WeeklyPlanRepository,
 } from '@macromap/database';
-import type { GeneratedWeeklyPlan } from '@macromap/domain';
+import { generateWeeklyPlan, type GeneratedWeeklyPlan } from '@macromap/domain';
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handlePlannerRequest } from './planner-handler.js';
+import type { WeeklyPlanRevisionInterpreter } from './openai-revisions.js';
 import {
   generateScheduledWeeklyDrafts,
   nextMondayInLondon,
@@ -145,6 +148,99 @@ describe('scheduled weekly plans', () => {
   });
 });
 
+describe('conversational weekly-plan revisions', () => {
+  it('interprets and stores a bounded draft change', async () => {
+    const alternativeId = '00000000-0000-4000-8000-000000000202';
+    const revisionContext = {
+      ...context,
+      recipes: [
+        ...context.recipes,
+        { ...context.recipes[0]!, id: alternativeId, title: 'Summer bowl' },
+      ],
+    };
+    const current = storedPlan(
+      generateWeeklyPlan({
+        ...context,
+        people: context.people.map((person) => ({
+          ...person,
+          macroTargets: person.macroTargets!,
+        })),
+        weekStart: '2026-08-24',
+      }),
+    );
+    const replace = vi.fn(async (_subject, plan: GeneratedWeeklyPlan) => ({
+      ...storedPlan(plan),
+      version: 2,
+    }));
+    const interpreter: WeeklyPlanRevisionInterpreter = {
+      interpret: vi.fn().mockResolvedValue({
+        confidence: 'high',
+        operations: [
+          {
+            candidateRecipeIds: [alternativeId],
+            date: '2026-08-26',
+            mealType: 'dinner',
+            type: 'replace-slot',
+          },
+        ],
+        schemaVersion: 1,
+        summary: 'Use a summery Wednesday dinner.',
+      }),
+    };
+
+    const response = await handlePlannerRequest(
+      planningRepository({
+        find: vi.fn().mockResolvedValue(current),
+        loadContext: vi.fn().mockResolvedValue(revisionContext),
+        replace,
+      }),
+      revisionEvent({
+        instruction: 'Make Wednesday dinner summery.',
+        version: 1,
+      }),
+      new Date('2026-08-23T12:00:00Z'),
+      interpreter,
+    );
+
+    expect(response).toMatchObject({ statusCode: 200 });
+    expect(
+      JSON.parse('body' in response ? (response.body ?? '{}') : '{}'),
+    ).toMatchObject({
+      changes: ['Wednesday dinner: Planning recipe → Summer bowl.'],
+      plan: { version: 2 },
+      summary: 'Use a summery Wednesday dinner.',
+    });
+    expect(replace).toHaveBeenCalledOnce();
+  });
+
+  it('returns the optional-AI ceiling without changing the draft', async () => {
+    const current = storedPlan(
+      generateWeeklyPlan({
+        ...context,
+        people: context.people.map((person) => ({
+          ...person,
+          macroTargets: person.macroTargets!,
+        })),
+        weekStart: '2026-08-24',
+      }),
+    );
+    const replace = vi.fn();
+    const interpreter: WeeklyPlanRevisionInterpreter = {
+      interpret: vi.fn().mockRejectedValue(new AiBudgetExceededError()),
+    };
+
+    const response = await handlePlannerRequest(
+      planningRepository({ find: vi.fn().mockResolvedValue(current), replace }),
+      revisionEvent({ instruction: 'Less chicken.', version: 1 }),
+      new Date('2026-08-23T12:00:00Z'),
+      interpreter,
+    );
+
+    expect(response).toMatchObject({ statusCode: 429 });
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
 function planningRepository(
   overrides: Partial<WeeklyPlanRepository> = {},
 ): WeeklyPlanRepository {
@@ -174,4 +270,16 @@ function storedPlan(plan: GeneratedWeeklyPlan): StoredWeeklyPlan {
     status: 'draft',
     version: 1,
   };
+}
+
+function revisionEvent(body: unknown): APIGatewayProxyEventV2WithJWTAuthorizer {
+  return {
+    body: JSON.stringify(body),
+    pathParameters: { weekStart: '2026-08-24' },
+    requestContext: {
+      authorizer: { jwt: { claims: { sub: subject }, scopes: [] } },
+      requestId: 'request-123',
+    },
+    routeKey: 'POST /v1/weekly-plans/{weekStart}/revise',
+  } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
 }

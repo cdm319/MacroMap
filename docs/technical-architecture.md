@@ -315,12 +315,15 @@ are shown for review. Display rounding never changes the precise quantity used
 for nutrition or grocery calculations.
 
 The provisional list scales each ingredient by planned batch servings divided
-by the recipe yield. Standard mass units are normalised to grams and standard
-volume units to millilitres. High-confidence stored nutrition identities allow
-equivalent ingredient names to merge; otherwise names must match after simple
-case and whitespace normalisation. Different dimensions remain separate and
-receive a review marker. Results are sorted deterministically and are rebuilt
-from the current plan version after each draft change.
+by the recipe yield. It reuses the stored per-ingredient nutrition weight so
+approved items and household measures of solids reconcile in grams; true
+liquids convert back to millilitres using the same stored density rules.
+High- and medium-confidence deterministic matches allow equivalent ingredient
+names and preparation variants to merge. Low-confidence matches use only a
+normalised source name and retain a review marker. Dimensions that still cannot
+be reconciled remain separate and are also marked for review. Results are
+sorted deterministically and rebuilt from the current plan version after each
+draft change.
 
 ## Planning engine
 

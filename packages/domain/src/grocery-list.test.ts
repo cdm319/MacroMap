@@ -11,14 +11,22 @@ describe('grocery list generation', () => {
       {
         id: firstRecipeId,
         ingredients: [
-          ingredient(
+          matchedIngredient(
             'Chicken breasts',
             400,
             'g',
             'chicken breast',
             'cofid:18-290',
+            400,
           ),
-          ingredient('olive oil', 1, 'tbsp', 'olive oil', 'cofid:17-821'),
+          matchedIngredient(
+            'olive oil',
+            1,
+            'tbsp',
+            'olive oil',
+            'cofid:17-038',
+            13.65,
+          ),
           ingredient('garlic', 2, 'cloves'),
           ingredient('lime', 1, 'item'),
         ],
@@ -27,19 +35,21 @@ describe('grocery list generation', () => {
       {
         id: secondRecipeId,
         ingredients: [
-          ingredient(
+          matchedIngredient(
             'chicken breast fillets',
             1,
             'lb',
             'chicken breast',
             'cofid:18-290',
+            453.59237,
           ),
-          ingredient(
+          matchedIngredient(
             'extra virgin olive oil',
             20,
             'ml',
             'olive oil',
-            'cofid:17-821',
+            'cofid:17-038',
+            18.2,
           ),
           ingredient('garlic', 6, 'g'),
         ],
@@ -61,9 +71,8 @@ describe('grocery list generation', () => {
         reviewRequired: false,
         unit: 'g',
       },
-      { name: 'garlic', quantity: 3.5, reviewRequired: true, unit: 'clove' },
-      { name: 'garlic', quantity: 3, reviewRequired: true, unit: 'g' },
-      { name: 'lime', quantity: 1.75, reviewRequired: false, unit: 'item' },
+      { name: 'garlic', quantity: 13.5, reviewRequired: false, unit: 'g' },
+      { name: 'lime', quantity: 77, reviewRequired: false, unit: 'g' },
       {
         name: 'olive oil',
         quantity: 36.25,
@@ -71,6 +80,131 @@ describe('grocery list generation', () => {
         unit: 'ml',
       },
     ]);
+  });
+
+  it('merges approved solid variants by weight and keeps true liquids in millilitres', () => {
+    const ingredients = [
+      matchedIngredient(
+        'chicken breast',
+        1,
+        'item',
+        'chicken breast',
+        'cofid:18-290',
+        200,
+        'medium',
+      ),
+      matchedIngredient(
+        'chicken breasts',
+        300,
+        'g',
+        'chicken breast',
+        'cofid:18-290',
+        300,
+      ),
+      matchedIngredient(
+        'butter',
+        1,
+        'tbsp',
+        'butter',
+        'cofid:17-685',
+        14.4,
+        'medium',
+      ),
+      matchedIngredient(
+        'melted butter',
+        20,
+        'g',
+        'butter',
+        'cofid:17-685',
+        20,
+        'medium',
+      ),
+      matchedIngredient('egg', 1, 'item', 'egg', 'cofid:12-937', 60, 'medium'),
+      matchedIngredient(
+        'large eggs',
+        2,
+        'items',
+        'egg',
+        'cofid:12-937',
+        140,
+        'medium',
+      ),
+      ingredient('coriander', 1, 'tbsp'),
+      ingredient('baking powder', 1, 'tbsp'),
+      matchedIngredient(
+        'curry powder',
+        1,
+        'tbsp',
+        'curry powder',
+        'label:generic-curry-powder',
+        6,
+      ),
+      matchedIngredient(
+        'chilli flakes',
+        1,
+        'tsp',
+        'chilli flake',
+        'label:generic-chilli-flakes',
+        2,
+      ),
+      ingredient('coconut oil', 1, 'tbsp'),
+      ingredient('cornflour', 1, 'tbsp'),
+      ingredient('golden caster sugar', 1, 'tbsp'),
+      ingredient('plain flour', 1, 'cup'),
+      ingredient('honey', 1, 'tbsp'),
+      ingredient('olive oil', 1, 'tbsp'),
+      ingredient('milk', 100, 'ml'),
+    ];
+
+    const items = generateGroceryItems(
+      weeklyPlan([meal(firstRecipeId, 'Everything', 1)]),
+      [{ id: firstRecipeId, ingredients, servingCount: 1 }],
+    );
+
+    expect(items).toHaveLength(14);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        {
+          name: 'chicken breast',
+          quantity: 500,
+          reviewRequired: false,
+          unit: 'g',
+        },
+        { name: 'butter', quantity: 34.4, reviewRequired: false, unit: 'g' },
+        { name: 'egg', quantity: 200, reviewRequired: false, unit: 'g' },
+        { name: 'coriander', quantity: 1.05, reviewRequired: false, unit: 'g' },
+        {
+          name: 'baking powder',
+          quantity: 15,
+          reviewRequired: true,
+          unit: 'g',
+        },
+        { name: 'curry powder', quantity: 6, reviewRequired: false, unit: 'g' },
+        { name: 'chilli flake', quantity: 2, reviewRequired: false, unit: 'g' },
+        {
+          name: 'coconut oil',
+          quantity: 13.8,
+          reviewRequired: false,
+          unit: 'g',
+        },
+        { name: 'cornflour', quantity: 8.25, reviewRequired: false, unit: 'g' },
+        {
+          name: 'golden caster sugar',
+          quantity: 12.75,
+          reviewRequired: false,
+          unit: 'g',
+        },
+        {
+          name: 'plain flour',
+          quantity: 127.2,
+          reviewRequired: false,
+          unit: 'g',
+        },
+        { name: 'honey', quantity: 15, reviewRequired: false, unit: 'ml' },
+        { name: 'olive oil', quantity: 15, reviewRequired: false, unit: 'ml' },
+        { name: 'milk', quantity: 100, reviewRequired: false, unit: 'ml' },
+      ]),
+    );
   });
 
   it('keeps unfamiliar incompatible measures separate for review', () => {
@@ -91,9 +225,9 @@ describe('grocery list generation', () => {
       { name: 'spinach', quantity: 1, reviewRequired: true, unit: 'bag' },
       {
         name: 'spinach',
-        quantity: 2,
+        quantity: 60,
         reviewRequired: true,
-        unit: 'handful',
+        unit: 'g',
       },
     ]);
   });
@@ -112,15 +246,29 @@ function ingredient(
   name: string,
   quantity: number,
   unit: string,
-  canonicalName: string | null = null,
-  canonicalId: string | null = null,
+): GroceryRecipe['ingredients'][number] {
+  return { name, nutritionMatch: null, quantity, unit };
+}
+
+function matchedIngredient(
+  name: string,
+  quantity: number,
+  unit: string,
+  canonicalName: string,
+  id: string,
+  grams: number,
+  matchConfidence: 'high' | 'low' | 'medium' = 'high',
+  reviewRequired = false,
 ): GroceryRecipe['ingredients'][number] {
   return {
-    canonical:
-      canonicalId === null || canonicalName === null
-        ? null
-        : { id: canonicalId, name: canonicalName },
     name,
+    nutritionMatch: {
+      grams,
+      id,
+      matchConfidence,
+      name: canonicalName,
+      reviewRequired,
+    },
     quantity,
     unit,
   };

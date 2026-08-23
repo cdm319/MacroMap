@@ -263,10 +263,11 @@ content remains stored with the import.
   `409 PLAN_VERSION_CONFLICT`.
 - `GET /v1/weekly-plans/{weekStart}/grocery-list` derives the provisional list
   from that exact draft version. It scales stored ingredient quantities by each
-  meal's planned batch servings, merges compatible units and high-confidence
-  canonical matches, and marks incompatible quantities for review. The
-  response includes `planVersion`; missing recipe data fails explicitly rather
-  than silently dropping ingredients.
+  meal's planned batch servings, reconciles approved solid measures in grams,
+  retains true liquids in millilitres, merges reliable canonical matches, and
+  marks low-confidence or incompatible quantities for review. The response
+  includes `planVersion`; missing recipe data fails explicitly rather than
+  silently dropping ingredients.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total

@@ -1,10 +1,22 @@
 import type { GeneratedWeeklyPlan } from './planner.js';
+import {
+  measureIngredientWeight,
+  normaliseIngredientName,
+} from './nutrition.js';
+
+export interface GroceryNutritionMatch {
+  readonly grams: number;
+  readonly id: string;
+  readonly matchConfidence: 'high' | 'low' | 'medium';
+  readonly name: string;
+  readonly reviewRequired: boolean;
+}
 
 export interface GroceryRecipe {
   readonly id: string;
   readonly ingredients: ReadonlyArray<{
-    readonly canonical: { readonly id: string; readonly name: string } | null;
     readonly name: string;
+    readonly nutritionMatch: GroceryNutritionMatch | null;
     readonly quantity: number;
     readonly unit: string;
   }>;
@@ -22,6 +34,7 @@ interface GroceryTotal {
   name: string;
   quantity: number;
   readonly identity: string;
+  reviewRequired: boolean;
   readonly unit: string;
 }
 
@@ -82,6 +95,17 @@ const unitAliases: Readonly<Record<string, string>> = {
   whole: 'item',
 };
 
+const liquidIngredientPatterns = [
+  /\b(?:milk|oat drink|coconut drink)\b/u,
+  /\b(?:olive|groundnut|rapeseed|sesame|sunflower|vegetable) oil\b/u,
+  /\b(?:honey|syrup)\b/u,
+  /\b(?:sauce|vinegar)\b/u,
+  /\b(?:juice|mirin|water|wine)\b/u,
+  /\b(?:double|single|low fat) cream\b/u,
+  /\bgravy\b/u,
+  /\bstock\b/u,
+];
+
 export function generateGroceryItems(
   plan: GeneratedWeeklyPlan,
   recipes: ReadonlyArray<GroceryRecipe>,
@@ -100,21 +124,28 @@ export function generateGroceryItems(
     }
     const scale = meal.batchServings / recipe.servingCount;
     for (const ingredient of recipe.ingredients) {
-      const identity = ingredient.canonical?.id ?? normalise(ingredient.name);
-      const conversion = normaliseUnit(ingredient.unit);
-      const key = `${identity}\u0000${conversion.unit}`;
-      const quantity = ingredient.quantity * scale * conversion.factor;
-      const name = (ingredient.canonical?.name ?? ingredient.name).trim();
+      const match = ingredient.nutritionMatch;
+      const matchedIdentity = match?.matchConfidence === 'low' ? null : match;
+      const identity =
+        matchedIdentity?.id ?? normaliseIngredientName(ingredient.name);
+      const measurement = groceryMeasurement(ingredient);
+      const key = `${identity}\u0000${measurement.unit}`;
+      const quantity = measurement.quantity * scale;
+      const name =
+        matchedIdentity?.name ??
+        (normaliseIngredientName(ingredient.name) || ingredient.name.trim());
       const current = totals.get(key);
       if (current === undefined) {
         totals.set(key, {
           identity,
           name,
           quantity,
-          unit: conversion.unit,
+          reviewRequired: measurement.reviewRequired,
+          unit: measurement.unit,
         });
       } else {
         current.quantity += quantity;
+        current.reviewRequired ||= measurement.reviewRequired;
         if (name.localeCompare(current.name, 'en-GB') < 0) current.name = name;
       }
     }
@@ -128,10 +159,11 @@ export function generateGroceryItems(
   }
 
   return [...totals.values()]
-    .map(({ identity, name, quantity, unit }) => ({
+    .map(({ identity, name, quantity, reviewRequired, unit }) => ({
       name,
       quantity: round(quantity),
-      reviewRequired: unitsByIngredient.get(identity)!.size > 1,
+      reviewRequired:
+        reviewRequired || unitsByIngredient.get(identity)!.size > 1,
       unit,
     }))
     .sort(
@@ -139,6 +171,58 @@ export function generateGroceryItems(
         left.name.localeCompare(right.name, 'en-GB', { sensitivity: 'base' }) ||
         left.unit.localeCompare(right.unit, 'en-GB'),
     );
+}
+
+function groceryMeasurement(ingredient: GroceryRecipe['ingredients'][number]): {
+  quantity: number;
+  reviewRequired: boolean;
+  unit: string;
+} {
+  if (isStockCube(ingredient)) return rawMeasurement(ingredient);
+
+  const weight =
+    ingredient.nutritionMatch ?? measureIngredientWeight(ingredient);
+  if (weight !== null) {
+    const density = liquidDensity(ingredient.name);
+    return {
+      quantity: density === null ? weight.grams : weight.grams / density,
+      reviewRequired: weight.reviewRequired,
+      unit: density === null ? 'g' : 'ml',
+    };
+  }
+  return { ...rawMeasurement(ingredient), reviewRequired: true };
+}
+
+function liquidDensity(name: string): number | null {
+  const normalised = normaliseIngredientName(name);
+  if (normalised === 'coconut oil') return null;
+  if (!liquidIngredientPatterns.some((pattern) => pattern.test(normalised))) {
+    return null;
+  }
+  const measured = measureIngredientWeight({ name, quantity: 1, unit: 'ml' });
+  return measured === null ? null : measured.grams;
+}
+
+function isStockCube(
+  ingredient: GroceryRecipe['ingredients'][number],
+): boolean {
+  const unit = normaliseUnit(ingredient.unit).unit;
+  return (
+    /\bstock cube\b/u.test(normaliseIngredientName(ingredient.name)) &&
+    unit !== 'g' &&
+    unit !== 'ml'
+  );
+}
+
+function rawMeasurement(
+  ingredient: Pick<GroceryRecipe['ingredients'][number], 'quantity' | 'unit'>,
+): { quantity: number; reviewRequired: boolean; unit: string } {
+  const conversion = normaliseUnit(ingredient.unit);
+  return {
+    quantity: ingredient.quantity * conversion.factor,
+    reviewRequired: false,
+    unit: conversion.unit,
+  };
 }
 
 function normalise(value: string): string {

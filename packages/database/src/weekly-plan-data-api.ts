@@ -7,6 +7,7 @@ import type {
 } from '@macromap/contracts';
 import type {
   GeneratedWeeklyPlan,
+  GroceryNutritionMatch,
   GroceryRecipe,
   PlanningRecipe,
 } from '@macromap/domain';
@@ -296,15 +297,16 @@ export function createDataApiWeeklyPlanRepository(
       const ingredientsByRecipe = groupByRecipeId(ingredientRows);
 
       return recipeRows.map((recipe) => {
-        const canonical = groceryCanonicalIngredients(
+        const nutritionMatches = groceryNutritionMatches(
           recipe.nutritionProvenance,
         );
         return {
           id: recipe.id,
           ingredients: (ingredientsByRecipe.get(recipe.id) ?? []).map(
             (ingredient) => ({
-              canonical: canonical.get(ingredient.ingredientIndex) ?? null,
               name: ingredient.name,
+              nutritionMatch:
+                nutritionMatches.get(ingredient.ingredientIndex) ?? null,
               quantity: Number(ingredient.quantity),
               unit: ingredient.unit,
             }),
@@ -379,24 +381,28 @@ export function createDataApiWeeklyPlanRepository(
   };
 }
 
-function groceryCanonicalIngredients(
+function groceryNutritionMatches(
   provenance: RecipeNutritionProvenance | null,
-): Map<number, { id: string; name: string }> {
-  const canonical = new Map<number, { id: string; name: string }>();
+): Map<number, GroceryNutritionMatch> {
+  const matches = new Map<number, GroceryNutritionMatch>();
   if (provenance === null || !('matches' in provenance)) {
-    return canonical;
+    return matches;
   }
   for (const match of provenance.matches) {
-    if (match.matchConfidence !== 'high') continue;
-    canonical.set(match.ingredientIndex, {
+    matches.set(match.ingredientIndex, {
+      grams: match.grams,
       id:
         'cofidCode' in match
           ? `cofid:${match.cofidCode}`
           : `${match.foodSource}:${match.foodCode}`,
+      matchConfidence: match.matchConfidence,
       name: match.canonicalName,
+      reviewRequired:
+        match.matchConfidence === 'low' ||
+        match.quantitySource === 'estimated_count',
     });
   }
-  return canonical;
+  return matches;
 }
 
 function batchesOf<T>(values: ReadonlyArray<T>, size: number): T[][] {

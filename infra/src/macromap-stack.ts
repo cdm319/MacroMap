@@ -131,6 +131,10 @@ export class MacroMapStack extends Stack {
       retention: logs.RetentionDays.TWO_WEEKS,
       removalPolicy: RemovalPolicy.DESTROY,
     });
+    const plannerLogGroup = new logs.LogGroup(this, 'PlannerLogGroup', {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const recipePhotoBucket = new s3.Bucket(this, 'RecipePhotoBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       cors: [
@@ -178,6 +182,37 @@ export class MacroMapStack extends Stack {
     );
     database.grantDataApiAccess(sessionFunction);
     recipePhotoBucket.grantReadWrite(sessionFunction);
+    const plannerFunction = new lambdaNodejs.NodejsFunction(
+      this,
+      'PlannerFunction',
+      {
+        architecture: lambda.Architecture.ARM_64,
+        bundling: {
+          bundleAwsSDK: true,
+          minify: true,
+          sourceMap: true,
+        },
+        entry: join(
+          import.meta.dirname,
+          '../../apps/api/src/planner-handler.ts',
+        ),
+        environment: {
+          DATABASE_NAME,
+          DATABASE_RESOURCE_ARN: database.clusterArn,
+          DATABASE_SECRET_ARN: database.secret!.secretArn,
+        },
+        handler: 'handler',
+        logGroup: plannerLogGroup,
+        memorySize: APPROVED_COST_GUARDRAILS.plannerLambdaMemoryMb,
+        reservedConcurrentExecutions:
+          APPROVED_COST_GUARDRAILS.plannerLambdaReservedConcurrency,
+        runtime: lambda.Runtime.NODEJS_24_X,
+        timeout: Duration.seconds(
+          APPROVED_COST_GUARDRAILS.plannerLambdaTimeoutSeconds,
+        ),
+      },
+    );
+    database.grantDataApiAccess(plannerFunction);
 
     const api = new HttpApi(this, 'Api', {
       corsPreflight: {
@@ -292,7 +327,7 @@ export class MacroMapStack extends Stack {
       authorizer,
       integration: new HttpLambdaIntegration(
         'WeeklyPlanGenerationIntegration',
-        sessionFunction,
+        plannerFunction,
       ),
       methods: [HttpMethod.POST],
       path: '/v1/weekly-plans/{weekStart}/generate',

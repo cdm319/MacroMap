@@ -1,5 +1,5 @@
 import { App, Stack } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import { describe, expect, it } from 'vitest';
 import { MacroMapStack } from '../src/macromap-stack.js';
@@ -55,7 +55,9 @@ describe('approved infrastructure foundation', () => {
 
   it('keeps the API private and bounded', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
+      MemorySize: 256,
       ReservedConcurrentExecutions: 4,
+      Timeout: 20,
     });
     template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
       AuthorizerType: 'JWT',
@@ -99,6 +101,20 @@ describe('approved infrastructure foundation', () => {
     template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
       AllowedOAuthFlows: ['code'],
       GenerateSecret: false,
+    });
+  });
+
+  it('isolates plan generation within its approved compute limit', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Architectures: ['arm64'],
+      MemorySize: 1024,
+      ReservedConcurrentExecutions: 1,
+      Timeout: 28,
+    });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Integration', {
+      IntegrationUri: {
+        'Fn::GetAtt': [Match.stringLikeRegexp('^PlannerFunction'), 'Arn'],
+      },
     });
   });
 

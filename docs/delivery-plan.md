@@ -46,8 +46,9 @@ Current progress:
   snapshots, removes draft-only pins, and creates an independently versioned
   active grocery list. The active list supports additions, edits, removals, and
   checked state. Approved plans remain read-only until Phase 5b adds safe active
-  revisions and history. Production release requires the owner to apply the
-  reviewed additive `007-active-week.sql` update before merging.
+  revisions and history. The owner applied and verified the additive
+  `007-active-week.sql` production schema update on 23 August 2026; release now
+  awaits review and merge.
 - Phase 5b, Phase 5c, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts

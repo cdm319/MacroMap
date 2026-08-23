@@ -244,3 +244,27 @@ export const groceryLists = pgTable('grocery_list', {
   items: jsonb('items').$type<StoredGroceryItem[]>().notNull(),
   ...timestamps,
 });
+
+export const aiCalls = pgTable(
+  'ai_call',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    householdId: uuid('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    feature: text('feature').notNull(),
+    model: text('model').notNull(),
+    promptVersion: text('prompt_version').notNull(),
+    status: text('status').notNull(),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    estimatedCostMicrousd: integer('estimated_cost_microusd').notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    index('ai_call_household_created_index').on(
+      table.householdId,
+      table.createdAt,
+    ),
+  ],
+);

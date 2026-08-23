@@ -16,6 +16,7 @@ import {
   getGroceryList,
   getWeeklyPlan,
   getWeeklyPlanHistory,
+  reviseWeeklyPlan,
   updateGroceryList,
   updateWeeklyPlan,
   type GroceryListChange,
@@ -57,6 +58,12 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
   );
   const [generating, setGenerating] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [revisionText, setRevisionText] = useState('');
+  const [revisionFeedback, setRevisionFeedback] = useState<{
+    readonly changes: ReadonlyArray<string>;
+    readonly summary: string;
+  }>();
   const [updatingGrocery, setUpdatingGrocery] = useState(false);
   const [message, setMessage] = useState<string>();
   const [replacement, setReplacement] = useState<SelectedSlot>();
@@ -110,6 +117,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     }
     setGenerating(true);
     setMessage(undefined);
+    setRevisionFeedback(undefined);
     try {
       const updated = await generateWeeklyPlan(api, weekStart, {
         preservePins: !startOver,
@@ -130,6 +138,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     const slotKey = `${change.date}:${change.mealType}`;
     setUpdatingSlot(slotKey);
     setMessage(undefined);
+    setRevisionFeedback(undefined);
     try {
       const updated = await updateWeeklyPlan(
         api,
@@ -154,6 +163,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     }
     setApproving(true);
     setMessage(undefined);
+    setRevisionFeedback(undefined);
     try {
       const updated = await approveWeeklyPlan(api, weekStart, plan.version);
       setState(await readyPlanState(api, weekStart, updated));
@@ -162,6 +172,29 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
       setMessage(messageFrom(error));
     } finally {
       setApproving(false);
+    }
+  }
+
+  async function revise(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (api === undefined || plan?.status !== 'draft') return;
+    setRevising(true);
+    setMessage(undefined);
+    setRevisionFeedback(undefined);
+    try {
+      const revision = await reviseWeeklyPlan(
+        api,
+        weekStart,
+        revisionText,
+        plan.version,
+      );
+      setRevisionText('');
+      setRevisionFeedback(revision);
+      setState(await readyPlanState(api, weekStart, revision.plan));
+    } catch (error) {
+      setMessage(messageFrom(error));
+    } finally {
+      setRevising(false);
     }
   }
 
@@ -240,6 +273,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
   function chooseWeek(value: string): void {
     setMessage(undefined);
     setReplacement(undefined);
+    setRevisionFeedback(undefined);
     setState({ kind: 'loading' });
     setWeekStart(value);
   }
@@ -273,7 +307,9 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
               {plan?.status === 'draft' && hasPins ? (
                 <button
                   className="secondary-button"
-                  disabled={generating || updatingSlot !== undefined}
+                  disabled={
+                    generating || revising || updatingSlot !== undefined
+                  }
                   onClick={() => void generate(true)}
                 >
                   Start over
@@ -282,7 +318,9 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
               {plan?.status === 'approved' ? null : (
                 <button
                   className="primary-button"
-                  disabled={generating || updatingSlot !== undefined}
+                  disabled={
+                    generating || revising || updatingSlot !== undefined
+                  }
                   onClick={() => void generate()}
                 >
                   {generating
@@ -298,7 +336,10 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
                 <button
                   className="primary-button"
                   disabled={
-                    approving || generating || updatingSlot !== undefined
+                    approving ||
+                    generating ||
+                    revising ||
+                    updatingSlot !== undefined
                   }
                   onClick={() => void approve()}
                 >
@@ -338,6 +379,61 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
         <p className="plan-action-error" role="alert">
           {message}
         </p>
+      )}
+      {plan?.status === 'draft' ? (
+        <form
+          className="plan-revision"
+          onSubmit={(event) => void revise(event)}
+        >
+          <label htmlFor="plan-revision-text">Change this draft</label>
+          <div>
+            <textarea
+              disabled={
+                approving ||
+                revising ||
+                generating ||
+                updatingSlot !== undefined
+              }
+              id="plan-revision-text"
+              maxLength={500}
+              onChange={(event) => setRevisionText(event.currentTarget.value)}
+              placeholder="Less chicken this week, or replace Wednesday’s dinner with something summery…"
+              required
+              rows={2}
+              value={revisionText}
+            />
+            <button
+              className="primary-button"
+              disabled={
+                revising ||
+                approving ||
+                generating ||
+                updatingSlot !== undefined ||
+                revisionText.trim() === ''
+              }
+            >
+              {revising ? 'Revising…' : 'Revise draft'}
+            </button>
+          </div>
+          <small>
+            MacroMap will preserve unaffected meals whenever the macro ranges
+            allow.
+          </small>
+        </form>
+      ) : null}
+      {revisionFeedback === undefined ? null : (
+        <aside className="plan-revision-result" aria-live="polite">
+          <strong>{revisionFeedback.summary}</strong>
+          {revisionFeedback.changes.length === 0 ? (
+            <p>No meal or portion changes were needed.</p>
+          ) : (
+            <ul>
+              {revisionFeedback.changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
+            </ul>
+          )}
+        </aside>
       )}
       {plan !== null ? (
         <Plan

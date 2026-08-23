@@ -61,4 +61,9 @@ Later additive schema updates live in `packages/database/sql/updates` and are
 applied manually by the owner before merging the code that uses them. Phase 5a
 uses `007-active-week.sql`; the owner applied it to production on 23 August 2026. It adds nullable approval snapshot fields and one active grocery-list
 table without transforming existing data, and must not be reapplied. Phase 5b
-reuses that structure and has no database command for the owner to run.
+reuses that structure and has no database command for the owner to run. Phase
+5c uses the additive `008-ai-calls.sql` update, which the owner applied and
+verified in production on 24 August 2026; it must not be reapplied. Phase 5c
+also uses the owner-managed Secrets Manager secret
+`macromap/production/openai-api-key`, created on 24 August 2026. CI manages
+neither operation.

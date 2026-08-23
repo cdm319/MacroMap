@@ -575,6 +575,131 @@ export const weeklyPlanHistorySchema = z
   })
   .strict();
 
+export const weeklyPlanRevisionRequestSchema = z
+  .object({
+    instruction: z.string().trim().min(1).max(500),
+    version: z.number().int().positive(),
+  })
+  .strict();
+
+export const weeklyPlanRevisionIntentSchema = z
+  .object({
+    confidence: z.enum(['high', 'low']),
+    operations: z
+      .array(
+        z.discriminatedUnion('type', [
+          z
+            .object({
+              candidateRecipeIds: z.array(opaqueIdSchema).min(1).max(50),
+              date: localDateSchema,
+              mealType: mealTypeSchema,
+              type: z.literal('replace-slot'),
+            })
+            .strict(),
+          z
+            .object({
+              maximumOccurrences: z.number().int().min(0).max(20),
+              recipeIds: z.array(opaqueIdSchema).min(1).max(50),
+              type: z.literal('limit-recipes'),
+            })
+            .strict(),
+          z
+            .object({
+              date: localDateSchema,
+              mealType: mealTypeSchema,
+              personId: opaqueIdSchema,
+              servings: weeklyPlanMutationServingSchema,
+              type: z.literal('set-portion'),
+            })
+            .strict(),
+        ]),
+      )
+      .max(4),
+    schemaVersion: z.literal(1),
+    summary: z.string().trim().min(1).max(240),
+  })
+  .strict();
+
+export const weeklyPlanRevisionResponseSchema = z
+  .object({
+    changes: z.array(z.string().trim().min(1).max(240)).max(21),
+    plan: weeklyPlanSchema,
+    summary: z.string().trim().min(1).max(240),
+  })
+  .strict();
+
+export const weeklyPlanRevisionIntentJsonSchema = {
+  additionalProperties: false,
+  properties: {
+    confidence: { enum: ['high', 'low'], type: 'string' },
+    operations: {
+      items: {
+        anyOf: [
+          {
+            additionalProperties: false,
+            properties: {
+              candidateRecipeIds: {
+                items: { type: 'string' },
+                maxItems: 50,
+                minItems: 1,
+                type: 'array',
+              },
+              date: { type: 'string' },
+              mealType: {
+                enum: ['breakfast', 'lunch', 'dinner'],
+                type: 'string',
+              },
+              type: { const: 'replace-slot', type: 'string' },
+            },
+            required: ['type', 'date', 'mealType', 'candidateRecipeIds'],
+            type: 'object',
+          },
+          {
+            additionalProperties: false,
+            properties: {
+              maximumOccurrences: {
+                maximum: 20,
+                minimum: 0,
+                type: 'integer',
+              },
+              recipeIds: {
+                items: { type: 'string' },
+                maxItems: 50,
+                minItems: 1,
+                type: 'array',
+              },
+              type: { const: 'limit-recipes', type: 'string' },
+            },
+            required: ['type', 'recipeIds', 'maximumOccurrences'],
+            type: 'object',
+          },
+          {
+            additionalProperties: false,
+            properties: {
+              date: { type: 'string' },
+              mealType: {
+                enum: ['breakfast', 'lunch', 'dinner'],
+                type: 'string',
+              },
+              personId: { type: 'string' },
+              servings: { enum: [0.5, 0.75, 1, 1.5, 2], type: 'number' },
+              type: { const: 'set-portion', type: 'string' },
+            },
+            required: ['type', 'date', 'mealType', 'personId', 'servings'],
+            type: 'object',
+          },
+        ],
+      },
+      maxItems: 4,
+      type: 'array',
+    },
+    schemaVersion: { const: 1, type: 'integer' },
+    summary: { maxLength: 240, minLength: 1, type: 'string' },
+  },
+  required: ['schemaVersion', 'confidence', 'summary', 'operations'],
+  type: 'object',
+} as const;
+
 const groceryItemSchema = z
   .object({
     name: z.string().trim().min(1),
@@ -720,4 +845,13 @@ export type WeeklyPlanGenerateRequest = z.infer<
 >;
 export type WeeklyPlanHistory = z.infer<typeof weeklyPlanHistorySchema>;
 export type WeeklyPlanMutation = z.infer<typeof weeklyPlanMutationSchema>;
+export type WeeklyPlanRevisionIntent = z.infer<
+  typeof weeklyPlanRevisionIntentSchema
+>;
+export type WeeklyPlanRevisionRequest = z.infer<
+  typeof weeklyPlanRevisionRequestSchema
+>;
+export type WeeklyPlanRevisionResponse = z.infer<
+  typeof weeklyPlanRevisionResponseSchema
+>;
 export type PlannedMealSnapshot = z.infer<typeof plannedMealSnapshotSchema>;

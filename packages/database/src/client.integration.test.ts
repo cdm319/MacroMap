@@ -22,6 +22,7 @@ if (databaseUrl === undefined) {
         'updates/005-recipe-nutrition-provenance.sql',
         'updates/006-weekly-plans.sql',
         'updates/007-active-week.sql',
+        'updates/008-ai-calls.sql',
       ]) {
         const sql = await readFile(
           new URL(`../sql/${filename}`, import.meta.url),

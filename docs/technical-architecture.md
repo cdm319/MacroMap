@@ -1,7 +1,7 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 5b implemented
-Last reviewed: 2026-08-23
+Status: Approved; Phase 5c implemented
+Last reviewed: 2026-08-24
 
 ## Purpose and authority
 
@@ -48,7 +48,7 @@ flowchart LR
     PlannerLambda --> DataApi
     DataApi --> Database["Aurora PostgreSQL Serverless v2"]
     ApiLambda --> Media
-    ApiLambda --> OpenAI["OpenAI Responses API"]
+    PlannerLambda --> OpenAI["OpenAI Responses API"]
     ApiLambda --> Nutrition["Bundled nutrition data"]
 ```
 
@@ -210,7 +210,7 @@ Automatic generation creates a draft only; it never approves a plan.
 ### Configuration and secrets
 
 - The database credential is held in AWS Secrets Manager and managed by RDS.
-- The OpenAI API key is held in a Standard SSM SecureString parameter.
+- The OpenAI API key is held in an owner-managed AWS Secrets Manager secret.
 - Non-secret configuration is validated at Lambda startup.
 - The static application loads `/config.json` at runtime. Local development
   commits only a `mode=local` seam; CDK generates the production API endpoint,
@@ -272,6 +272,10 @@ step.
 - `grocery_list`: one independently versioned row per approved plan. Its bounded
   JSONB item array contains generated requirements, user additions, overrides,
   deletion tombstones, and checked state.
+- `ai_call`: one small cost-ledger row per attempted optional AI request. A
+  pessimistic reservation is written before the provider call, then replaced
+  with actual token-derived cost when a valid response is received. Failed
+  attempts retain the reservation so the monthly ceiling fails closed.
 
 Phase 4c implements only `weekly_plan`. The whole draft is a small, bounded
 aggregate (seven days and 21 slots), so one validated JSONB document keeps reads
@@ -386,10 +390,12 @@ recipe, day, meal type, and current per-person portions. Direct replacement and
 portion adjustment fix every other slot for that operation and pin the changed
 meal.
 
-Revision requests pin every unaffected meal. The planner first tries the
-explicit change alone, then portion changes, then an increasing number of meal
-substitutions. It stops at the smallest feasible change set and reports every
-consequential edit.
+An explicit slot replacement first fixes every unaffected meal. Broad limits
+preserve pins and the minimum number of already acceptable occurrences. If the
+resulting draft breaches the macro guardrail, the planner keeps pinned and
+protected meals fixed, evaluates portions, and prioritises the fewest recipe
+substitutions needed to recover the range. Every consequential edit is
+reported.
 
 ## AI boundary
 
@@ -403,6 +409,22 @@ Every response must satisfy a versioned Zod/JSON schema, include only permitted
 fields, and pass deterministic validation. One bounded retry is allowed for an
 invalid response. Invalid or low-confidence output becomes a review warning;
 it is never silently persisted or executed.
+
+Conversational revision calls the Responses API directly from the planner
+Lambda with `store: false`, no tools, no MCP server, and no runtime skills. It
+sends only the revision text; current draft dates, slots, recipe IDs, titles,
+portions, and pins; profile names and internal IDs; and up to 500 saved recipe
+IDs, titles, meal tags, bounded cuisine/protein/flavour tags, and six ingredient
+names. It does not send nutrition targets or values, cooking instructions,
+photos, URLs, groceries, authentication details, or the raw Cognito subject.
+The subject is converted to a one-way safety identifier.
+
+The model can propose only `replace-slot`, `limit-recipes`, and `set-portion`
+operations. Application code rejects unknown IDs, wrong meal types, conflicts,
+low confidence, and invalid serving sizes before any draft write. The existing
+deterministic planner chooses recipes, checks macro ranges, preserves pins, and
+minimises consequential substitutions. The model never receives database or
+application tools.
 
 AI does not provide authoritative nutrition, invent recipes, execute database
 operations, approve plans, or decide grocery quantities. Prompts, schemas,

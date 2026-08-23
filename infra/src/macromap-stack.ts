@@ -23,6 +23,7 @@ import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3Deployment from 'aws-cdk-lib/aws-s3-deployment';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import {
   CorsHttpMethod,
   HttpApi,
@@ -38,6 +39,7 @@ import {
   APPLICATION_NAME,
   APPROVED_COST_GUARDRAILS,
   DATABASE_NAME,
+  OPENAI_API_KEY_SECRET_NAME,
   PRODUCTION_REGION,
   ROOT_DOMAIN,
 } from './config.js';
@@ -202,6 +204,7 @@ export class MacroMapStack extends Stack {
           DATABASE_NAME,
           DATABASE_RESOURCE_ARN: database.clusterArn,
           DATABASE_SECRET_ARN: database.secret!.secretArn,
+          OPENAI_API_KEY_SECRET_NAME,
         },
         handler: 'handler',
         logGroup: plannerLogGroup,
@@ -215,6 +218,11 @@ export class MacroMapStack extends Stack {
       },
     );
     database.grantDataApiAccess(plannerFunction);
+    secretsmanager.Secret.fromSecretNameV2(
+      this,
+      'OpenAiApiKeySecret',
+      OPENAI_API_KEY_SECRET_NAME,
+    ).grantRead(plannerFunction);
     const plannerScheduleRole = new iam.Role(this, 'PlannerScheduleRole', {
       assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
       inlinePolicies: {
@@ -371,6 +379,15 @@ export class MacroMapStack extends Stack {
       ),
       methods: [HttpMethod.POST],
       path: '/v1/weekly-plans/{weekStart}/generate',
+    });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
+        'WeeklyPlanRevisionIntegration',
+        plannerFunction,
+      ),
+      methods: [HttpMethod.POST],
+      path: '/v1/weekly-plans/{weekStart}/revise',
     });
     api.addRoutes({
       authorizer,

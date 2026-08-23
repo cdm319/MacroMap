@@ -84,14 +84,6 @@ async function fillIngredient(
   await page.getByLabel(`Ingredient ${index} name`).fill(name);
 }
 
-function upcomingMonday(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + ((8 - date.getDay()) % 7 || 7));
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join('-');
-}
-
 function addLocalDays(date: string, days: number): string {
   const value = new Date(`${date}T12:00:00`);
   value.setDate(value.getDate() + days);
@@ -553,6 +545,7 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
 });
 
 test('generates and reviews a weekly timetable', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-21T12:00:00.000Z'));
   await page.setViewportSize({ height: 900, width: 1_280 });
   await page.addInitScript(() => {
     window.sessionStorage.setItem(
@@ -579,7 +572,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     }),
   );
 
-  const weekStart = upcomingMonday();
+  const weekStart = '2026-08-24';
   const pastWeekStart = addLocalDays(weekStart, -14);
   const recipeId = '00000000-0000-4000-8000-000000000201';
   const plan = {
@@ -759,6 +752,27 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
       return route.fulfill({ contentType: 'application/json', json: plan });
     },
   );
+  let revisionBody: unknown;
+  await page.route(
+    `https://api.example.test/v1/weekly-plans/${weekStart}/revise`,
+    (route) => {
+      revisionBody = route.request().postDataJSON();
+      plan.days[0]!.slots[0]!.meal = {
+        ...plan.days[0]!.slots[0]!.meal!,
+        recipeTitle: 'Revised breakfast',
+      };
+      plan.days[0]!.slots[0]!.pinned = true;
+      plan.version += 1;
+      return route.fulfill({
+        contentType: 'application/json',
+        json: {
+          changes: ['Monday breakfast: breakfast recipe → Revised breakfast.'],
+          plan,
+          summary: 'Breakfast updated.',
+        },
+      });
+    },
+  );
   await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}/approve`,
     (route) => {
@@ -865,6 +879,19 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await expect(page.getByText('700 g')).toBeVisible();
   await expect(page.getByText('Check quantities')).toBeVisible();
 
+  await page
+    .getByLabel('Change this draft')
+    .fill('Replace Monday breakfast with something different.');
+  await page.getByRole('button', { name: 'Revise draft' }).click();
+  await expect(page.getByText('Breakfast updated.')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Revised breakfast' }),
+  ).toBeVisible();
+  expect(revisionBody).toEqual({
+    instruction: 'Replace Monday breakfast with something different.',
+    version: 1,
+  });
+
   const wednesday = page.locator('.plan-day').nth(2);
   const firstMetric = wednesday.locator('.day-macros dl div').first();
   const [dayHeader, dayName, meals, macros, metricLabel, metricValue] =
@@ -944,18 +971,18 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
       action: 'set-portion',
       personId: householdSession.people[0].id,
       servings: 1.5,
-      version: 1,
+      version: 2,
     }),
-    expect.objectContaining({ action: 'set-pin', pinned: false, version: 2 }),
+    expect.objectContaining({ action: 'set-pin', pinned: false, version: 3 }),
     expect.objectContaining({
       action: 'replace-meal',
       recipeId: replacement.id,
-      version: 3,
+      version: 4,
     }),
   ]);
 
   await page.getByRole('button', { name: 'Regenerate alternatives' }).click();
-  expect(generationBody).toEqual({ preservePins: true, version: 4 });
+  expect(generationBody).toEqual({ preservePins: true, version: 5 });
   await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
 
   await page.setViewportSize({ height: 900, width: 640 });

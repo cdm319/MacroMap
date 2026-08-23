@@ -98,7 +98,7 @@
 
 .plan-day {
   display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr) minmax(18rem, 0.7fr);
+  grid-template-columns: 10.5rem minmax(0, 1fr) minmax(20rem, 0.68fr);
   overflow: hidden;
   border: 1px solid rgb(35 67 50 / 14%);
   border-radius: 1.4rem;
@@ -107,7 +107,8 @@
 }
 
 .plan-day > header {
-  padding: 1.5rem;
+  min-width: 0;
+  padding: 1.25rem;
   background: #e3ead2;
 }
 
@@ -126,8 +127,10 @@
 .plan-day > header h2 {
   margin-top: 0.25rem;
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 1.45rem;
+  font-size: clamp(1.25rem, 2vw, 1.45rem);
   font-weight: 500;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
 }
 
 .day-meals {
@@ -136,9 +139,15 @@
 }
 
 .meal-slot {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: 1.35rem;
   border-right: 1px solid rgb(35 67 50 / 10%);
+}
+
+.meal-slot:last-child {
+  border-right: 0;
 }
 
 .meal-slot-label {
@@ -179,8 +188,9 @@
 }
 
 .replace-meal-button {
-  margin-top: 0.8rem;
-  padding: 0;
+  align-self: start;
+  margin-top: auto;
+  padding: 1rem 0 0;
 }
 
 .pin-button:disabled,
@@ -195,6 +205,7 @@
 }
 
 .meal-slot h3 {
+  min-height: 3.45em;
   margin-bottom: 0.6rem;
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.1rem;
@@ -246,8 +257,18 @@
   display: grid;
   gap: 1rem;
   align-content: center;
-  padding: 1.2rem;
+  min-width: 0;
+  padding: 1.25rem;
   background: #f7f4eb;
+}
+
+.day-macros > section {
+  min-width: 0;
+}
+
+.day-macros > section + section {
+  padding-top: 1rem;
+  border-top: 1px solid rgb(35 67 50 / 10%);
 }
 
 .macro-heading {
@@ -281,26 +302,34 @@
 
 .day-macros dl {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.35rem 0.8rem;
-  margin: 0.4rem 0 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0.65rem 0 0;
 }
 
 .day-macros dl div {
-  display: flex;
-  gap: 0.35rem;
-  justify-content: space-between;
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: 0.55rem;
+  background: rgb(255 255 255 / 52%);
 }
 
 .day-macros dt,
 .day-macros dd {
   margin: 0;
-  font-size: 0.68rem;
+  font-size: 0.76rem;
 }
 
 .day-macros dt {
   color: var(--color-muted);
   text-transform: capitalize;
+}
+
+.day-macros dd {
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .plan-dialog-backdrop {
@@ -394,14 +423,44 @@
   font-weight: 700;
 }
 
-@media (max-width: 70rem) {
+@media (max-width: 86rem) {
   .plan-day {
-    grid-template-columns: 8rem minmax(0, 1fr);
+    grid-template-columns: 10.5rem minmax(0, 1fr);
   }
 
   .day-macros {
     grid-column: 1 / -1;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    border-top: 1px solid rgb(35 67 50 / 10%);
+  }
+
+  .day-macros > section + section {
+    padding-top: 0;
+    padding-left: 1.25rem;
+    border-top: 0;
+    border-left: 1px solid rgb(35 67 50 / 10%);
+  }
+}
+
+@media (max-width: 64rem) {
+  .plan-day {
+    grid-template-columns: 1fr;
+  }
+
+  .plan-day > header {
+    display: flex;
+    gap: 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .plan-day > header h2 {
+    margin-top: 0;
+  }
+
+  .day-macros {
+    grid-column: auto;
   }
 }
 
@@ -415,10 +474,6 @@
     flex-wrap: wrap;
   }
 
-  .plan-day {
-    grid-template-columns: 1fr;
-  }
-
   .day-meals {
     grid-template-columns: 1fr;
   }
@@ -428,8 +483,19 @@
     border-bottom: 1px solid rgb(35 67 50 / 10%);
   }
 
+  .meal-slot h3 {
+    min-height: 0;
+  }
+
   .day-macros {
-    grid-column: auto;
     grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .day-macros > section + section {
+    padding-top: 1rem;
+    padding-left: 0;
+    border-top: 1px solid rgb(35 67 50 / 10%);
+    border-left: 0;
   }
 }

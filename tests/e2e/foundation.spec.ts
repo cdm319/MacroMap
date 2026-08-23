@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const householdSession = {
   household: {
@@ -64,6 +64,12 @@ async function useCognitoConfig(page: Page): Promise<void> {
       },
     }),
   );
+}
+
+async function boundsOf(locator: Locator) {
+  const bounds = await locator.boundingBox();
+  if (!bounds) throw new Error('Expected a visible element.');
+  return bounds;
 }
 
 async function fillIngredient(
@@ -547,6 +553,7 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
 });
 
 test('generates and reviews a weekly timetable', async ({ page }) => {
+  await page.setViewportSize({ height: 900, width: 1_280 });
   await page.addInitScript(() => {
     window.sessionStorage.setItem(
       'macromap.tokens',
@@ -600,7 +607,14 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
             { personId: householdSession.people[1].id, servings: 0.75 },
           ],
           recipeId,
-          recipeTitle: `${mealType} recipe`,
+          recipeTitle:
+            day === 2
+              ? {
+                  breakfast: 'Chocolate Orange Oats',
+                  dinner: 'Spicy Moroccan Chicken Bowl',
+                  lunch: 'Chipotle Chicken, Orange and Watercress Salad',
+                }[mealType]
+              : `${mealType} recipe`,
         },
         mealType,
         pinned: false,
@@ -700,6 +714,34 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await expect(page.locator('.meal-slot')).toHaveCount(21);
   await expect(page.getByText('On target')).toHaveCount(14);
 
+  const wednesday = page.locator('.plan-day').nth(2);
+  const firstMetric = wednesday.locator('.day-macros dl div').first();
+  const [dayHeader, dayName, meals, macros, metricLabel, metricValue] =
+    await Promise.all([
+      boundsOf(wednesday.locator(':scope > header')),
+      boundsOf(wednesday.getByRole('heading', { name: 'Wednesday' })),
+      boundsOf(wednesday.locator('.day-meals')),
+      boundsOf(wednesday.locator('.day-macros')),
+      boundsOf(firstMetric.locator('dt')),
+      boundsOf(firstMetric.locator('dd')),
+    ]);
+  const replaceButtonTops = await wednesday
+    .locator('.replace-meal-button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().top),
+    );
+
+  expect(dayName.x + dayName.width).toBeLessThanOrEqual(
+    dayHeader.x + dayHeader.width + 1,
+  );
+  expect(macros.y).toBeGreaterThanOrEqual(meals.y + meals.height - 1);
+  expect(metricValue.y).toBeGreaterThanOrEqual(
+    metricLabel.y + metricLabel.height - 1,
+  );
+  expect(Math.max(...replaceButtonTops) - Math.min(...replaceButtonTops)).toBe(
+    0,
+  );
+
   const mondayDinner = page
     .locator('.plan-day')
     .first()
@@ -756,6 +798,22 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await page.getByRole('button', { name: 'Regenerate alternatives' }).click();
   expect(generationBody).toEqual({ preservePins: true, version: 4 });
   await expect(mondayDinner.getByText('Replacement dinner')).toBeVisible();
+
+  await page.setViewportSize({ height: 900, width: 640 });
+  const [day, header, breakfast, lunch, dinner, narrowMacros] =
+    await Promise.all([
+      boundsOf(wednesday),
+      boundsOf(wednesday.locator(':scope > header')),
+      boundsOf(wednesday.locator('.meal-slot').nth(0)),
+      boundsOf(wednesday.locator('.meal-slot').nth(1)),
+      boundsOf(wednesday.locator('.meal-slot').nth(2)),
+      boundsOf(wednesday.locator('.day-macros')),
+    ]);
+
+  expect(Math.abs(header.width - day.width)).toBeLessThanOrEqual(2);
+  expect(lunch.y).toBeGreaterThanOrEqual(breakfast.y + breakfast.height - 1);
+  expect(dinner.y).toBeGreaterThanOrEqual(lunch.y + lunch.height - 1);
+  expect(narrowMacros.y).toBeGreaterThanOrEqual(dinner.y + dinner.height - 1);
 });
 
 test('saves targets through the authenticated API', async ({ page }) => {

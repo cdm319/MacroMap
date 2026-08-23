@@ -97,9 +97,11 @@ nutrition calculation continue to work when AI is unavailable or capped.
 The bundled CoFID dataset is used locally and adds no provider or runtime-call
 cost.
 
-The provisional grocery list runs in the existing API Lambda and reads the
-current plan and its referenced recipes from Aurora. It adds no storage,
-scheduled work, external API, or always-on infrastructure cost.
+Provisional and active grocery lists run in the existing API Lambda. Phase 5a
+adds only bounded recipe-snapshot and grocery-list JSON to the existing Aurora
+database; there is no new compute, schedule, provider, or always-on resource.
+The cost classification is `none` beyond negligible storage within the existing
+database envelope.
 
 The matching OpenAI project budget must be configured before live AI is
 enabled. The application ceiling blocks further optional AI calls for the

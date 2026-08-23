@@ -11,8 +11,11 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { RecipeNutritionProvenance } from '@macromap/contracts';
-import type { GeneratedWeeklyPlan } from '@macromap/domain';
+import type {
+  PlannedMealSnapshot,
+  RecipeNutritionProvenance,
+} from '@macromap/contracts';
+import type { GeneratedWeeklyPlan, StoredGroceryItem } from '@macromap/domain';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true })
@@ -221,6 +224,8 @@ export const weeklyPlans = pgTable(
     status: text('status').default('draft').notNull(),
     version: integer('version').default(1).notNull(),
     draft: jsonb('draft').$type<GeneratedWeeklyPlan>().notNull(),
+    mealSnapshots: jsonb('meal_snapshots').$type<PlannedMealSnapshot[]>(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -230,3 +235,12 @@ export const weeklyPlans = pgTable(
     ),
   ],
 );
+
+export const groceryLists = pgTable('grocery_list', {
+  weeklyPlanId: uuid('weekly_plan_id')
+    .primaryKey()
+    .references(() => weeklyPlans.id, { onDelete: 'cascade' }),
+  version: integer('version').default(1).notNull(),
+  items: jsonb('items').$type<StoredGroceryItem[]>().notNull(),
+  ...timestamps,
+});

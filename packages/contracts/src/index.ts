@@ -544,6 +544,7 @@ export const weeklyPlanMutationSchema = z.discriminatedUnion('action', [
 
 export const weeklyPlanSchema = z
   .object({
+    approvedAt: z.string().datetime().nullable().default(null),
     days: z.array(weeklyPlanDaySchema).length(7),
     diagnostics: z.array(weeklyPlanDiagnosticSchema),
     generatedAt: z.string().datetime(),
@@ -555,31 +556,115 @@ export const weeklyPlanSchema = z
   })
   .strict();
 
-export const groceryListSchema = z
+export const weeklyPlanApprovalSchema = z
   .object({
-    items: z.array(
-      z
-        .object({
-          name: z.string().trim().min(1),
-          quantity: z.number().positive(),
-          reviewRequired: z.boolean(),
-          unit: z.string().trim().min(1),
-        })
-        .strict(),
-    ),
-    planVersion: z.number().int().positive(),
-    weekStart: localDateSchema,
+    version: z.number().int().positive(),
+  })
+  .strict();
+
+const groceryItemSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    quantity: z.number().positive(),
+    reviewRequired: z.boolean(),
+    unit: z.string().trim().min(1),
+  })
+  .strict();
+
+const activeGroceryItemSchema = groceryItemSchema
+  .extend({
+    checked: z.boolean(),
+    id: opaqueIdSchema,
+    source: z.enum(['generated', 'user']),
+  })
+  .strict();
+
+export const groceryListSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      items: z.array(groceryItemSchema),
+      kind: z.literal('provisional'),
+      planVersion: z.number().int().positive(),
+      weekStart: localDateSchema,
+    })
+    .strict(),
+  z
+    .object({
+      items: z.array(activeGroceryItemSchema),
+      kind: z.literal('active'),
+      planVersion: z.number().int().positive(),
+      version: z.number().int().positive(),
+      weekStart: localDateSchema,
+    })
+    .strict(),
+]);
+
+const groceryListMutationBase = {
+  version: z.number().int().positive(),
+};
+
+export const groceryListMutationSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      ...groceryListMutationBase,
+      action: z.literal('add-item'),
+      name: z.string().trim().min(1).max(200),
+      quantity: z.number().positive(),
+      unit: z.string().trim().min(1).max(50),
+    })
+    .strict(),
+  z
+    .object({
+      ...groceryListMutationBase,
+      action: z.literal('set-checked'),
+      checked: z.boolean(),
+      itemId: opaqueIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...groceryListMutationBase,
+      action: z.literal('update-item'),
+      itemId: opaqueIdSchema,
+      name: z.string().trim().min(1).max(200),
+      quantity: z.number().positive(),
+      unit: z.string().trim().min(1).max(50),
+    })
+    .strict(),
+  z
+    .object({
+      ...groceryListMutationBase,
+      action: z.literal('remove-item'),
+      itemId: opaqueIdSchema,
+    })
+    .strict(),
+]);
+
+export const recipeSnapshotSchema = recipeInputSchema
+  .extend({
+    id: opaqueIdSchema,
+    nutritionProvenance: recipeNutritionProvenanceSchema.nullable(),
+  })
+  .strict();
+
+export const plannedMealSnapshotSchema = z
+  .object({
+    date: localDateSchema,
+    mealType: mealTypeSchema,
+    recipe: recipeSnapshotSchema,
   })
   .strict();
 
 export type ApiError = z.infer<typeof apiErrorSchema>;
 export type CognitoRuntimeConfig = z.infer<typeof cognitoRuntimeConfigSchema>;
 export type GroceryList = z.infer<typeof groceryListSchema>;
+export type GroceryListMutation = z.infer<typeof groceryListMutationSchema>;
 export type HouseholdSettings = z.infer<typeof householdSettingsSchema>;
 export type MacroTargets = z.infer<typeof macroTargetsSchema>;
 export type MealType = z.infer<typeof mealTypeSchema>;
 export type PersonSummary = z.infer<typeof personSummarySchema>;
 export type Recipe = z.infer<typeof recipeSchema>;
+export type RecipeSnapshot = z.infer<typeof recipeSnapshotSchema>;
 export type RecipeImportDraft = z.infer<typeof recipeImportDraftSchema>;
 export type RecipeImportPreview = z.infer<
   typeof recipeImportPreviewResponseSchema
@@ -614,9 +699,11 @@ export type RecipeSource = z.infer<typeof recipeSourceSchema>;
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type WeeklyPlan = z.infer<typeof weeklyPlanSchema>;
+export type WeeklyPlanApproval = z.infer<typeof weeklyPlanApprovalSchema>;
 export type WeeklyPlanDay = z.infer<typeof weeklyPlanDaySchema>;
 export type WeeklyPlanDiagnostic = z.infer<typeof weeklyPlanDiagnosticSchema>;
 export type WeeklyPlanGenerateRequest = z.infer<
   typeof weeklyPlanGenerateRequestSchema
 >;
 export type WeeklyPlanMutation = z.infer<typeof weeklyPlanMutationSchema>;
+export type PlannedMealSnapshot = z.infer<typeof plannedMealSnapshotSchema>;

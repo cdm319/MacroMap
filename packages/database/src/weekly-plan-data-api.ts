@@ -2,24 +2,30 @@ import { randomUUID } from 'node:crypto';
 import { RDSDataClient } from '@aws-sdk/client-rds-data';
 import type {
   MealType,
+  PlannedMealSnapshot,
+  RecipeSnapshot,
   RecipeNutrition,
   RecipeNutritionProvenance,
 } from '@macromap/contracts';
+import { recipeNutritionProvenanceSchema } from '@macromap/contracts';
 import type {
   GeneratedWeeklyPlan,
   GroceryNutritionMatch,
   GroceryRecipe,
   PlanningRecipe,
+  StoredGroceryItem,
 } from '@macromap/domain';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/aws-data-api/pg';
 import type { DataApiDatabaseConfig } from './data-api.js';
 import {
   accountIdentities,
+  groceryLists,
   households,
   people,
   recipeIngredients,
   recipes,
+  recipeSteps,
   recipeTags,
   weeklyPlans,
 } from './schema.js';
@@ -38,11 +44,19 @@ export interface WeeklyPlanContext {
 }
 
 export type StoredWeeklyPlan = GeneratedWeeklyPlan & {
+  readonly approvedAt: string | null;
   readonly generatedAt: string;
   readonly id: string;
   readonly status: 'draft' | 'approved';
   readonly version: number;
 };
+
+export interface StoredActiveGroceryList {
+  readonly items: ReadonlyArray<StoredGroceryItem>;
+  readonly planVersion: number;
+  readonly version: number;
+  readonly weekStart: string;
+}
 
 export class WeeklyPlanVersionConflictError extends Error {
   constructor() {
@@ -51,7 +65,30 @@ export class WeeklyPlanVersionConflictError extends Error {
   }
 }
 
+export class WeeklyPlanApprovedError extends Error {
+  constructor() {
+    super('This plan is already active.');
+    this.name = 'WeeklyPlanApprovedError';
+  }
+}
+
+export class GroceryListVersionConflictError extends Error {
+  constructor() {
+    super(
+      'This grocery list changed in another browser. Refresh it and try again.',
+    );
+    this.name = 'GroceryListVersionConflictError';
+  }
+}
+
 export interface WeeklyPlanRepository {
+  approve(
+    subject: string,
+    plan: GeneratedWeeklyPlan,
+    snapshots: ReadonlyArray<PlannedMealSnapshot>,
+    groceryItems: ReadonlyArray<StoredGroceryItem>,
+    expectedVersion: number,
+  ): Promise<StoredWeeklyPlan | undefined>;
   find(
     subject: string,
     weekStart: string,
@@ -64,12 +101,26 @@ export interface WeeklyPlanRepository {
     subject: string,
     recipeIds: ReadonlyArray<string>,
   ): Promise<ReadonlyArray<GroceryRecipe>>;
+  loadSnapshotRecipes(
+    subject: string,
+    recipeIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<RecipeSnapshot>>;
+  findActiveGroceryList(
+    subject: string,
+    weekStart: string,
+  ): Promise<StoredActiveGroceryList | undefined>;
   listPlanningSubjects(): Promise<ReadonlyArray<string>>;
   replace(
     subject: string,
     plan: GeneratedWeeklyPlan,
     expectedVersion: number | undefined,
   ): Promise<StoredWeeklyPlan | undefined>;
+  saveGroceryList(
+    subject: string,
+    weekStart: string,
+    items: ReadonlyArray<StoredGroceryItem>,
+    expectedVersion: number,
+  ): Promise<StoredActiveGroceryList | undefined>;
 }
 
 export function createDataApiWeeklyPlanRepository(
@@ -81,10 +132,12 @@ export function createDataApiWeeklyPlanRepository(
     resourceArn: config.resourceArn,
     schema: {
       accountIdentities,
+      groceryLists,
       households,
       people,
       recipeIngredients,
       recipes,
+      recipeSteps,
       recipeTags,
       weeklyPlans,
     },
@@ -92,9 +145,78 @@ export function createDataApiWeeklyPlanRepository(
   });
 
   return {
+    async approve(subject, plan, snapshots, groceryItems, expectedVersion) {
+      const now = new Date();
+      const stored = await database.transaction(async (transaction) => {
+        const [identity] = await transaction
+          .select({ householdId: accountIdentities.householdId })
+          .from(accountIdentities)
+          .where(eq(accountIdentities.cognitoSubject, subject));
+        if (identity === undefined) return undefined;
+
+        const [existing] = await transaction
+          .select({
+            id: weeklyPlans.id,
+            status: weeklyPlans.status,
+            version: weeklyPlans.version,
+          })
+          .from(weeklyPlans)
+          .where(
+            and(
+              eq(weeklyPlans.householdId, identity.householdId),
+              eq(weeklyPlans.weekStart, plan.weekStart),
+            ),
+          );
+        if (existing === undefined) return undefined;
+        if (existing.status === 'approved') throw new WeeklyPlanApprovedError();
+        if (existing.version !== expectedVersion) {
+          throw new WeeklyPlanVersionConflictError();
+        }
+
+        const version = expectedVersion + 1;
+        const [updated] = await transaction
+          .update(weeklyPlans)
+          .set({
+            approvedAt: now,
+            draft: plan,
+            mealSnapshots: [...snapshots],
+            status: 'approved',
+            updatedAt: now,
+            version,
+          })
+          .where(
+            and(
+              eq(weeklyPlans.id, existing.id),
+              eq(weeklyPlans.version, expectedVersion),
+              eq(weeklyPlans.status, 'draft'),
+            ),
+          )
+          .returning({ id: weeklyPlans.id });
+        if (updated === undefined) throw new WeeklyPlanVersionConflictError();
+
+        await transaction.insert(groceryLists).values({
+          items: [...groceryItems],
+          weeklyPlanId: existing.id,
+        });
+        return { id: existing.id, version };
+      });
+
+      return stored === undefined
+        ? undefined
+        : {
+            ...plan,
+            approvedAt: now.toISOString(),
+            generatedAt: now.toISOString(),
+            id: stored.id,
+            status: 'approved',
+            version: stored.version,
+          };
+    },
+
     async find(subject, weekStart) {
       const [row] = await database
         .select({
+          approvedAt: weeklyPlans.approvedAt,
           draft: weeklyPlans.draft,
           generatedAt: weeklyPlans.updatedAt,
           id: weeklyPlans.id,
@@ -118,11 +240,36 @@ export function createDataApiWeeklyPlanRepository(
       }
       return {
         ...row.draft,
+        approvedAt: row.approvedAt?.toISOString() ?? null,
         generatedAt: row.generatedAt.toISOString(),
         id: row.id,
         status: row.status,
         version: row.version,
       };
+    },
+
+    async findActiveGroceryList(subject, weekStart) {
+      const [row] = await database
+        .select({
+          items: groceryLists.items,
+          planVersion: weeklyPlans.version,
+          version: groceryLists.version,
+          weekStart: weeklyPlans.weekStart,
+        })
+        .from(groceryLists)
+        .innerJoin(weeklyPlans, eq(weeklyPlans.id, groceryLists.weeklyPlanId))
+        .innerJoin(
+          accountIdentities,
+          eq(accountIdentities.householdId, weeklyPlans.householdId),
+        )
+        .where(
+          and(
+            eq(accountIdentities.cognitoSubject, subject),
+            eq(weeklyPlans.weekStart, weekStart),
+            eq(weeklyPlans.status, 'approved'),
+          ),
+        );
+      return row;
     },
 
     async loadContext(subject, weekStart) {
@@ -325,6 +472,135 @@ export function createDataApiWeeklyPlanRepository(
       });
     },
 
+    async loadSnapshotRecipes(subject, recipeIds) {
+      const ids = [...new Set(recipeIds)];
+      if (ids.length === 0) return [];
+      const authorisedRecipes = and(
+        eq(accountIdentities.cognitoSubject, subject),
+        inArray(recipes.id, ids),
+      );
+      const [recipeRows, ingredientRows, stepRows, tagRows] = await Promise.all(
+        [
+          database
+            .select({
+              description: recipes.description,
+              id: recipes.id,
+              nutritionCarbsGrams: recipes.nutritionCarbsGrams,
+              nutritionFatGrams: recipes.nutritionFatGrams,
+              nutritionKcal: recipes.nutritionKcal,
+              nutritionProteinGrams: recipes.nutritionProteinGrams,
+              nutritionProvenance: recipes.nutritionProvenance,
+              servingCount: recipes.servingCount,
+              sourceName: recipes.sourceName,
+              sourceUrl: recipes.sourceUrl,
+              title: recipes.title,
+            })
+            .from(recipes)
+            .innerJoin(
+              accountIdentities,
+              eq(accountIdentities.householdId, recipes.householdId),
+            )
+            .where(authorisedRecipes),
+          database
+            .select({
+              name: recipeIngredients.name,
+              preparationNote: recipeIngredients.preparationNote,
+              quantity: recipeIngredients.quantity,
+              recipeId: recipeIngredients.recipeId,
+              sortOrder: recipeIngredients.sortOrder,
+              unit: recipeIngredients.unit,
+            })
+            .from(recipeIngredients)
+            .innerJoin(recipes, eq(recipes.id, recipeIngredients.recipeId))
+            .innerJoin(
+              accountIdentities,
+              eq(accountIdentities.householdId, recipes.householdId),
+            )
+            .where(authorisedRecipes)
+            .orderBy(
+              asc(recipeIngredients.recipeId),
+              asc(recipeIngredients.sortOrder),
+            ),
+          database
+            .select({
+              instruction: recipeSteps.instruction,
+              recipeId: recipeSteps.recipeId,
+              sortOrder: recipeSteps.sortOrder,
+            })
+            .from(recipeSteps)
+            .innerJoin(recipes, eq(recipes.id, recipeSteps.recipeId))
+            .innerJoin(
+              accountIdentities,
+              eq(accountIdentities.householdId, recipes.householdId),
+            )
+            .where(authorisedRecipes)
+            .orderBy(asc(recipeSteps.recipeId), asc(recipeSteps.sortOrder)),
+          database
+            .select({
+              category: recipeTags.category,
+              recipeId: recipeTags.recipeId,
+              value: recipeTags.value,
+            })
+            .from(recipeTags)
+            .innerJoin(recipes, eq(recipes.id, recipeTags.recipeId))
+            .innerJoin(
+              accountIdentities,
+              eq(accountIdentities.householdId, recipes.householdId),
+            )
+            .where(authorisedRecipes)
+            .orderBy(
+              asc(recipeTags.recipeId),
+              asc(recipeTags.category),
+              asc(recipeTags.value),
+            ),
+        ],
+      );
+      const ingredientsByRecipe = groupByRecipeId(ingredientRows);
+      const stepsByRecipe = groupByRecipeId(stepRows);
+      const tagsByRecipe = groupByRecipeId(tagRows);
+
+      return recipeRows.map((recipe) => {
+        const nutrition = readOptionalRecipeNutrition(recipe);
+        const tags = tagsByRecipe.get(recipe.id) ?? [];
+        return {
+          description: recipe.description,
+          id: recipe.id,
+          ingredients: (ingredientsByRecipe.get(recipe.id) ?? []).map(
+            ({ name, preparationNote, quantity, unit }) => ({
+              name,
+              preparationNote,
+              quantity: Number(quantity),
+              unit,
+            }),
+          ),
+          instructions: (stepsByRecipe.get(recipe.id) ?? []).map(
+            ({ instruction }) => instruction,
+          ),
+          mealTypes: tagValues(tags, 'meal_type') as MealType[],
+          nutrition,
+          nutritionProvenance:
+            nutrition === null
+              ? null
+              : recipe.nutritionProvenance === null
+                ? { confidence: 'confirmed', source: 'manual' as const }
+                : recipeNutritionProvenanceSchema.parse(
+                    recipe.nutritionProvenance,
+                  ),
+          servingCount: Number(recipe.servingCount),
+          source:
+            recipe.sourceName === null && recipe.sourceUrl === null
+              ? null
+              : { name: recipe.sourceName ?? '', url: recipe.sourceUrl },
+          tags: {
+            cuisines: tagValues(tags, 'cuisine'),
+            flavours: tagValues(tags, 'flavour'),
+            proteins: tagValues(tags, 'protein'),
+          },
+          title: recipe.title,
+        };
+      });
+    },
+
     async replace(subject, plan, expectedVersion) {
       const now = new Date();
       const stored = await database.transaction(async (transaction) => {
@@ -335,7 +611,11 @@ export function createDataApiWeeklyPlanRepository(
         if (identity === undefined) return undefined;
 
         const [existing] = await transaction
-          .select({ id: weeklyPlans.id, version: weeklyPlans.version })
+          .select({
+            id: weeklyPlans.id,
+            status: weeklyPlans.status,
+            version: weeklyPlans.version,
+          })
           .from(weeklyPlans)
           .where(
             and(
@@ -357,6 +637,9 @@ export function createDataApiWeeklyPlanRepository(
             weekStart: plan.weekStart,
           });
         } else {
+          if (existing.status === 'approved') {
+            throw new WeeklyPlanApprovedError();
+          }
           if (expectedVersion !== existing.version) {
             throw new WeeklyPlanVersionConflictError();
           }
@@ -381,11 +664,60 @@ export function createDataApiWeeklyPlanRepository(
         ? undefined
         : {
             ...plan,
+            approvedAt: null,
             generatedAt: now.toISOString(),
             id: stored.id,
             status: 'draft',
             version: stored.version,
           };
+    },
+
+    async saveGroceryList(subject, weekStart, items, expectedVersion) {
+      const now = new Date();
+      return database.transaction(async (transaction) => {
+        const [existing] = await transaction
+          .select({
+            planVersion: weeklyPlans.version,
+            version: groceryLists.version,
+            weeklyPlanId: groceryLists.weeklyPlanId,
+          })
+          .from(groceryLists)
+          .innerJoin(weeklyPlans, eq(weeklyPlans.id, groceryLists.weeklyPlanId))
+          .innerJoin(
+            accountIdentities,
+            eq(accountIdentities.householdId, weeklyPlans.householdId),
+          )
+          .where(
+            and(
+              eq(accountIdentities.cognitoSubject, subject),
+              eq(weeklyPlans.weekStart, weekStart),
+              eq(weeklyPlans.status, 'approved'),
+            ),
+          );
+        if (existing === undefined) return undefined;
+        if (existing.version !== expectedVersion) {
+          throw new GroceryListVersionConflictError();
+        }
+
+        const version = expectedVersion + 1;
+        const [updated] = await transaction
+          .update(groceryLists)
+          .set({ items: [...items], updatedAt: now, version })
+          .where(
+            and(
+              eq(groceryLists.weeklyPlanId, existing.weeklyPlanId),
+              eq(groceryLists.version, expectedVersion),
+            ),
+          )
+          .returning({ weeklyPlanId: groceryLists.weeklyPlanId });
+        if (updated === undefined) throw new GroceryListVersionConflictError();
+        return {
+          items: [...items],
+          planVersion: existing.planVersion,
+          version,
+          weekStart,
+        };
+      });
     },
   };
 }
@@ -477,6 +809,30 @@ function readRecipeNutrition(row: {
     fatGrams: Number(row.fatGrams),
     kcal: Number(row.kcal),
     proteinGrams: Number(row.proteinGrams),
+  };
+}
+
+function readOptionalRecipeNutrition(row: {
+  nutritionCarbsGrams: string | null;
+  nutritionFatGrams: string | null;
+  nutritionKcal: string | null;
+  nutritionProteinGrams: string | null;
+}): RecipeNutrition | null {
+  const values = [
+    row.nutritionCarbsGrams,
+    row.nutritionFatGrams,
+    row.nutritionKcal,
+    row.nutritionProteinGrams,
+  ];
+  if (values.every((value) => value === null)) return null;
+  if (values.some((value) => value === null)) {
+    throw new Error('Persisted recipe nutrition is incomplete.');
+  }
+  return {
+    carbsGrams: Number(row.nutritionCarbsGrams),
+    fatGrams: Number(row.nutritionFatGrams),
+    kcal: Number(row.nutritionKcal),
+    proteinGrams: Number(row.nutritionProteinGrams),
   };
 }
 

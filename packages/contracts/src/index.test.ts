@@ -456,6 +456,7 @@ describe('shared API contracts', () => {
   it('accepts a seven-day plan with quarter-serving portions', () => {
     const weekStart = '2026-08-24';
     const plan = {
+      approvedAt: null,
       days: Array.from({ length: 7 }, (_, day) => ({
         date: `2026-08-${String(24 + day).padStart(2, '0')}`,
         macros: [
@@ -569,6 +570,7 @@ describe('shared API contracts', () => {
           unit: 'clove',
         },
       ],
+      kind: 'provisional',
       planVersion: 4,
       weekStart: '2026-08-24',
     };
@@ -580,5 +582,27 @@ describe('shared API contracts', () => {
         items: [{ ...list.items[0], quantity: 0 }],
       }),
     ).toThrow();
+  });
+
+  it('accepts an independently versioned active grocery list', () => {
+    expect(
+      groceryListSchema.parse({
+        items: [
+          {
+            checked: true,
+            id: '00000000-0000-4000-8000-000000000501',
+            name: 'oats',
+            quantity: 500,
+            reviewRequired: false,
+            source: 'generated',
+            unit: 'g',
+          },
+        ],
+        kind: 'active',
+        planVersion: 2,
+        version: 4,
+        weekStart: '2026-08-24',
+      }),
+    ).toMatchObject({ kind: 'active', version: 4 });
   });
 });

@@ -1,6 +1,6 @@
 # MacroMap production deployment runbook
 
-Status: Phase 4e release
+Status: Phase 5a pre-release
 Last reviewed: 2026-08-23
 
 ## Boundaries
@@ -53,6 +53,14 @@ The owner applied and verified
 household, profile, recipe, or import data. Do not reapply it to production.
 
 Phase 4e has no database schema or data operation.
+
+## Phase 5 schema update plan
+
+Before merging Phase 5a, the owner must apply the reviewed forward-only
+`packages/database/sql/updates/007-active-week.sql` file to production. It adds
+two nullable columns to `weekly_plan` and creates an empty `grocery_list` table.
+Existing drafts and recipes remain unchanged; this is additive schema setup and
+does not transform data. Do not reapply it after successful verification.
 
 The expected USD 2-6 monthly cost envelope is now live. The
 database-not-pausing failure case remains approximately USD 51 per month. Check

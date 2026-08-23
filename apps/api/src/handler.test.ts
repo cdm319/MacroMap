@@ -1,5 +1,5 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
-import type { RecipeInput } from '@macromap/contracts';
+import type { RecipeInput, RecipeSnapshot } from '@macromap/contracts';
 import {
   HouseholdPeopleMismatchError,
   type HouseholdRepository,
@@ -77,11 +77,15 @@ function createRepository(
       ...photoOverrides,
     },
     plans: {
+      approve: vi.fn().mockResolvedValue(undefined),
       find: vi.fn().mockResolvedValue(undefined),
+      findActiveGroceryList: vi.fn().mockResolvedValue(undefined),
       listPlanningSubjects: vi.fn().mockResolvedValue([]),
       loadContext: vi.fn().mockResolvedValue(undefined),
       loadGroceryRecipes: vi.fn().mockResolvedValue([]),
+      loadSnapshotRecipes: vi.fn().mockResolvedValue([]),
       replace: vi.fn().mockResolvedValue(undefined),
+      saveGroceryList: vi.fn().mockResolvedValue(undefined),
       ...planOverrides,
     },
     recipes: {
@@ -202,6 +206,44 @@ function storedWeeklyPlan(recipeId = '00000000-0000-4000-8000-000000000201') {
     status: 'draft' as const,
     version: 1,
     weekStart: '2026-08-24',
+  };
+}
+
+function recipeSnapshot(): RecipeSnapshot {
+  return {
+    description: 'Simple oats.',
+    id: '00000000-0000-4000-8000-000000000201',
+    ingredients: [
+      { name: 'oats', preparationNote: '', quantity: 400, unit: 'g' },
+    ],
+    instructions: ['Mix and chill.'],
+    mealTypes: ['breakfast', 'lunch', 'dinner'],
+    nutrition: {
+      carbsGrams: 50,
+      fatGrams: 20,
+      kcal: 500,
+      proteinGrams: 45,
+    },
+    nutritionProvenance: {
+      confidence: 'high',
+      datasetVersion: '2021',
+      matches: [
+        {
+          canonicalName: 'oats',
+          cofidCode: '11-001',
+          cofidName: 'Oats',
+          grams: 400,
+          ingredientIndex: 0,
+          matchConfidence: 'high',
+          quantitySource: 'metric',
+        },
+      ],
+      source: 'cofid',
+    },
+    servingCount: 2,
+    source: { name: 'Chris', url: null },
+    tags: { cuisines: [], flavours: [], proteins: [] },
+    title: 'Planning recipe',
   };
 }
 
@@ -567,6 +609,7 @@ describe('authenticated household API', () => {
           unit: 'g',
         },
       ],
+      kind: 'provisional',
       planVersion: 1,
       weekStart: '2026-08-24',
     });
@@ -597,6 +640,202 @@ describe('authenticated household API', () => {
     expect(JSON.parse(response.body ?? '{}')).toMatchObject({
       error: { code: 'GROCERY_LIST_INCOMPLETE' },
     });
+  });
+
+  it('approves a draft with immutable recipe snapshots and an active grocery list', async () => {
+    const current = storedWeeklyPlan();
+    current.days[0]!.slots[0]!.pinned = true;
+    const approve = vi.fn(async (_subject, plan) => ({
+      ...plan,
+      approvedAt: '2026-08-23T12:00:00.000Z',
+      generatedAt: '2026-08-23T12:00:00.000Z',
+      id: current.id,
+      status: 'approved' as const,
+      version: 2,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        approve,
+        find: vi.fn().mockResolvedValue(current),
+        loadSnapshotRecipes: vi.fn().mockResolvedValue([recipeSnapshot()]),
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('POST /v1/weekly-plans/{weekStart}/approve', {
+        body: { version: 1 },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(approve).toHaveBeenCalledWith(
+      'subject-1',
+      expect.objectContaining({
+        days: expect.arrayContaining([
+          expect.objectContaining({
+            slots: expect.arrayContaining([
+              expect.objectContaining({ pinned: false }),
+            ]),
+          }),
+        ]),
+      }),
+      expect.arrayContaining([
+        expect.objectContaining({
+          date: '2026-08-24',
+          mealType: 'breakfast',
+          recipe: expect.objectContaining({ title: 'Planning recipe' }),
+        }),
+      ]),
+      [
+        expect.objectContaining({
+          checked: false,
+          name: 'oats',
+          source: 'generated',
+        }),
+      ],
+      1,
+    );
+    expect(JSON.parse(response.body ?? '{}')).toMatchObject({
+      approvedAt: '2026-08-23T12:00:00.000Z',
+      status: 'approved',
+      version: 2,
+    });
+  });
+
+  it('loads and updates the independently versioned active grocery list', async () => {
+    const item = {
+      checked: false,
+      generatedKey: 'oats\u0000g',
+      id: '00000000-0000-4000-8000-000000000501',
+      name: 'oats',
+      overridden: false,
+      quantity: 700,
+      removed: false,
+      reviewRequired: false,
+      source: 'generated' as const,
+      unit: 'g',
+    };
+    const findActiveGroceryList = vi.fn().mockResolvedValue({
+      items: [item],
+      planVersion: 2,
+      version: 1,
+      weekStart: '2026-08-24',
+    });
+    const saveGroceryList = vi.fn(async (_subject, weekStart, items) => ({
+      items,
+      planVersion: 2,
+      version: 2,
+      weekStart,
+    }));
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      { findActiveGroceryList, saveGroceryList },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('PATCH /v1/weekly-plans/{weekStart}/grocery-list', {
+        body: {
+          action: 'set-checked',
+          checked: true,
+          itemId: item.id,
+          version: 1,
+        },
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(saveGroceryList).toHaveBeenCalledWith(
+      'subject-1',
+      '2026-08-24',
+      [expect.objectContaining({ checked: true, id: item.id })],
+      1,
+    );
+    expect(JSON.parse(response.body ?? '{}')).toEqual({
+      items: [
+        {
+          checked: true,
+          id: item.id,
+          name: 'oats',
+          quantity: 700,
+          reviewRequired: false,
+          source: 'generated',
+          unit: 'g',
+        },
+      ],
+      kind: 'active',
+      planVersion: 2,
+      version: 2,
+      weekStart: '2026-08-24',
+    });
+  });
+
+  it('loads the stored active grocery list without exposing reconciliation state', async () => {
+    const plan = {
+      ...storedWeeklyPlan(),
+      approvedAt: '2026-08-23T12:00:00.000Z',
+      status: 'approved' as const,
+      version: 2,
+    };
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        find: vi.fn().mockResolvedValue(plan),
+        findActiveGroceryList: vi.fn().mockResolvedValue({
+          items: [
+            {
+              checked: false,
+              generatedKey: 'oats\u0000g',
+              id: '00000000-0000-4000-8000-000000000501',
+              name: 'oats',
+              overridden: false,
+              quantity: 700,
+              removed: false,
+              reviewRequired: false,
+              source: 'generated',
+              unit: 'g',
+            },
+          ],
+          planVersion: 2,
+          version: 1,
+          weekStart: '2026-08-24',
+        }),
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('GET /v1/weekly-plans/{weekStart}/grocery-list', {
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body ?? '{}')).toMatchObject({
+      items: [expect.not.objectContaining({ generatedKey: expect.anything() })],
+      kind: 'active',
+      version: 1,
+    });
+    expect(repository.plans.loadGroceryRecipes).not.toHaveBeenCalled();
   });
 
   it('pins one meal using the current draft version', async () => {

@@ -366,10 +366,19 @@ export class MacroMapStack extends Stack {
     api.addRoutes({
       authorizer,
       integration: new HttpLambdaIntegration(
+        'WeeklyPlanApprovalIntegration',
+        sessionFunction,
+      ),
+      methods: [HttpMethod.POST],
+      path: '/v1/weekly-plans/{weekStart}/approve',
+    });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
         'GroceryListIntegration',
         sessionFunction,
       ),
-      methods: [HttpMethod.GET],
+      methods: [HttpMethod.GET, HttpMethod.PATCH],
       path: '/v1/weekly-plans/{weekStart}/grocery-list',
     });
     new HttpStage(this, 'DefaultStage', {

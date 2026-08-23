@@ -6,14 +6,17 @@ import type {
   SessionResponse,
   WeeklyPlan,
 } from '@macromap/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { ApiConfig } from './api-client';
 import { MealReplacementDialog } from './meal-replacement-dialog';
 import {
+  approveWeeklyPlan,
   generateWeeklyPlan,
   getGroceryList,
   getWeeklyPlan,
+  updateGroceryList,
   updateWeeklyPlan,
+  type GroceryListChange,
   type WeeklyPlanChange,
 } from './weekly-plan-api';
 
@@ -47,6 +50,8 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     api === undefined ? { kind: 'empty' } : { kind: 'loading' },
   );
   const [generating, setGenerating] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [updatingGrocery, setUpdatingGrocery] = useState(false);
   const [message, setMessage] = useState<string>();
   const [replacement, setReplacement] = useState<SelectedSlot>();
   const [updatingSlot, setUpdatingSlot] = useState<string>();
@@ -113,6 +118,52 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     }
   }
 
+  async function approve(): Promise<void> {
+    if (api === undefined || plan === null || plan.status !== 'draft') return;
+    if (
+      !window.confirm(
+        'Approve this plan and make its grocery list active? Recipe details will be saved with the plan.',
+      )
+    ) {
+      return;
+    }
+    setApproving(true);
+    setMessage(undefined);
+    try {
+      const updated = await approveWeeklyPlan(api, weekStart, plan.version);
+      setState(await readyPlanState(api, weekStart, updated));
+    } catch (error) {
+      setMessage(messageFrom(error));
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  async function mutateGrocery(change: GroceryListChange): Promise<void> {
+    if (
+      api === undefined ||
+      state.kind !== 'ready' ||
+      state.groceryList?.kind !== 'active'
+    ) {
+      return;
+    }
+    setUpdatingGrocery(true);
+    setMessage(undefined);
+    try {
+      const groceryList = await updateGroceryList(
+        api,
+        weekStart,
+        change,
+        state.groceryList.version,
+      );
+      setState({ ...state, groceryList });
+    } catch (error) {
+      setMessage(messageFrom(error));
+    } finally {
+      setUpdatingGrocery(false);
+    }
+  }
+
   async function replaceMeal(recipeId: string): Promise<void> {
     if (replacement === undefined) return;
     await mutatePlan({
@@ -170,7 +221,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
         </div>
         {api !== undefined && state.kind !== 'loading' ? (
           <div className="plan-heading-actions">
-            {hasPins ? (
+            {plan?.status === 'draft' && hasPins ? (
               <button
                 className="secondary-button"
                 disabled={generating || updatingSlot !== undefined}
@@ -179,19 +230,30 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
                 Start over
               </button>
             ) : null}
-            <button
-              className="primary-button"
-              disabled={generating || updatingSlot !== undefined}
-              onClick={() => void generate()}
-            >
-              {generating
-                ? 'Planning…'
-                : plan === null
-                  ? 'Generate draft'
-                  : hasPins
-                    ? 'Regenerate alternatives'
-                    : 'Regenerate draft'}
-            </button>
+            {plan?.status === 'approved' ? null : (
+              <button
+                className="primary-button"
+                disabled={generating || updatingSlot !== undefined}
+                onClick={() => void generate()}
+              >
+                {generating
+                  ? 'Planning…'
+                  : plan === null
+                    ? 'Generate draft'
+                    : hasPins
+                      ? 'Regenerate alternatives'
+                      : 'Regenerate draft'}
+              </button>
+            )}
+            {plan?.status === 'draft' ? (
+              <button
+                className="primary-button"
+                disabled={approving || generating || updatingSlot !== undefined}
+                onClick={() => void approve()}
+              >
+                {approving ? 'Approving…' : 'Approve plan'}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </header>
@@ -236,10 +298,12 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
             void setPortion(date, mealType, personId, servings)
           }
           onReplace={setReplacement}
+          onGroceryChange={(change) => void mutateGrocery(change)}
           plan={plan}
           refreshGrocery={() => void load()}
           session={session}
           updatingSlot={updatingSlot}
+          updatingGrocery={updatingGrocery}
         />
       ) : null}
       {api !== undefined && replacement !== undefined ? (
@@ -258,6 +322,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
 function Plan({
   groceryError,
   groceryList,
+  onGroceryChange,
   onPin,
   onPortion,
   onReplace,
@@ -265,9 +330,11 @@ function Plan({
   refreshGrocery,
   session,
   updatingSlot,
+  updatingGrocery,
 }: {
   readonly groceryError: string | undefined;
   readonly groceryList: GroceryList | null;
+  readonly onGroceryChange: (change: GroceryListChange) => void;
   readonly onPin: (date: string, mealType: MealType, pinned: boolean) => void;
   readonly onPortion: (
     date: string,
@@ -280,13 +347,17 @@ function Plan({
   readonly refreshGrocery: () => void;
   session: SessionResponse;
   readonly updatingSlot: string | undefined;
+  readonly updatingGrocery: boolean;
 }) {
   const people = new Map(session.people.map((person) => [person.id, person]));
+  const editable = plan.status === 'draft';
   return (
     <>
       {plan.diagnostics.length > 0 ? (
         <aside className="plan-notes" aria-labelledby="plan-notes-title">
-          <h2 id="plan-notes-title">Draft notes</h2>
+          <h2 id="plan-notes-title">
+            {editable ? 'Draft notes' : 'Plan notes'}
+          </h2>
           <ul>
             {plan.diagnostics.map((diagnostic, index) => (
               <li key={`${diagnostic.code}-${index}`}>{diagnostic.message}</li>
@@ -295,13 +366,16 @@ function Plan({
         </aside>
       ) : (
         <p className="plan-ready-note">
-          This draft meets the core planning ranges.
+          This {editable ? 'draft' : 'approved plan'} meets the core planning
+          ranges.
         </p>
       )}
       <GroceryListSection
         error={groceryError}
         groceryList={groceryList}
+        onChange={onGroceryChange}
         onRetry={refreshGrocery}
+        updating={updatingGrocery}
       />
       <div className="weekly-timetable">
         {plan.days.map((day) => (
@@ -318,7 +392,7 @@ function Plan({
                   <section className="meal-slot" key={mealType}>
                     <div className="meal-slot-heading">
                       <p className="meal-slot-label">{mealType}</p>
-                      {meal === null ? null : (
+                      {meal === null || !editable ? null : (
                         <button
                           aria-label={`${pinned ? 'Unpin' : 'Pin'} ${meal.recipeTitle} on ${dayName(day.date)}`}
                           aria-pressed={pinned}
@@ -349,7 +423,7 @@ function Plan({
                                 <span>{personName}</span>
                                 <select
                                   aria-label={`${personName} portion for ${meal.recipeTitle} on ${dayName(day.date)}`}
-                                  disabled={updating}
+                                  disabled={updating || !editable}
                                   onChange={(event) =>
                                     onPortion(
                                       day.date,
@@ -384,23 +458,25 @@ function Plan({
                         </p>
                       </>
                     )}
-                    <button
-                      aria-label={`Replace ${meal?.recipeTitle ?? mealType} on ${dayName(day.date)}`}
-                      className="replace-meal-button"
-                      disabled={updating}
-                      onClick={() =>
-                        onReplace({
-                          ...(meal === null
-                            ? {}
-                            : { currentRecipeId: meal.recipeId }),
-                          date: day.date,
-                          mealType,
-                        })
-                      }
-                      type="button"
-                    >
-                      Replace
-                    </button>
+                    {editable ? (
+                      <button
+                        aria-label={`Replace ${meal?.recipeTitle ?? mealType} on ${dayName(day.date)}`}
+                        className="replace-meal-button"
+                        disabled={updating}
+                        onClick={() =>
+                          onReplace({
+                            ...(meal === null
+                              ? {}
+                              : { currentRecipeId: meal.recipeId }),
+                            date: day.date,
+                            mealType,
+                          })
+                        }
+                        type="button"
+                      >
+                        Replace
+                      </button>
+                    ) : null}
                   </section>
                 );
               })}
@@ -456,17 +532,42 @@ function Plan({
 function GroceryListSection({
   error,
   groceryList,
+  onChange,
   onRetry,
+  updating,
 }: {
   readonly error: string | undefined;
   readonly groceryList: GroceryList | null;
+  readonly onChange: (change: GroceryListChange) => void;
   readonly onRetry: () => void;
+  readonly updating: boolean;
 }) {
+  const [name, setName] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+
+  function addItem(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    onChange({
+      action: 'add-item',
+      name,
+      quantity: Number(quantity),
+      unit,
+    });
+    setName('');
+    setQuantity('');
+    setUnit('');
+  }
+
   return (
     <section className="grocery-list" aria-labelledby="grocery-list-title">
       <header>
         <div>
-          <p className="eyebrow">Updates with your draft</p>
+          <p className="eyebrow">
+            {groceryList?.kind === 'active'
+              ? 'Ready for shopping'
+              : 'Updates with your draft'}
+          </p>
           <h2 id="grocery-list-title">Grocery list</h2>
         </div>
         <p>{groceryList?.items.length ?? 0} items</p>
@@ -479,21 +580,175 @@ function GroceryListSection({
           </button>
         </div>
       ) : groceryList.items.length === 0 ? (
-        <p className="grocery-list-empty">This draft has no ingredients yet.</p>
+        <p className="grocery-list-empty">
+          This {groceryList.kind === 'active' ? 'list' : 'draft'} has no
+          ingredients yet.
+        </p>
       ) : (
         <ul>
-          {groceryList.items.map((item) => (
-            <li key={`${item.name}:${item.unit}`}>
-              <span>
-                {item.name}
-                {item.reviewRequired ? <small>Check quantities</small> : null}
-              </span>
-              <strong>{formatGroceryQuantity(item.quantity, item.unit)}</strong>
-            </li>
-          ))}
+          {groceryList.kind === 'active'
+            ? groceryList.items.map((item) => (
+                <ActiveGroceryItem
+                  item={item}
+                  key={item.id}
+                  onChange={onChange}
+                  updating={updating}
+                />
+              ))
+            : groceryList.items.map((item) => (
+                <li key={`${item.name}:${item.unit}`}>
+                  <span>
+                    {item.name}
+                    {item.reviewRequired ? (
+                      <small>Check quantities</small>
+                    ) : null}
+                  </span>
+                  <strong>
+                    {formatGroceryQuantity(item.quantity, item.unit)}
+                  </strong>
+                </li>
+              ))}
         </ul>
       )}
+      {groceryList?.kind === 'active' ? (
+        <form className="grocery-add-item" onSubmit={addItem}>
+          <input
+            aria-label="Item name"
+            disabled={updating}
+            onChange={(event) => setName(event.currentTarget.value)}
+            placeholder="Add an item"
+            required
+            value={name}
+          />
+          <input
+            aria-label="Quantity"
+            disabled={updating}
+            min="0.01"
+            onChange={(event) => setQuantity(event.currentTarget.value)}
+            placeholder="Quantity"
+            required
+            step="any"
+            type="number"
+            value={quantity}
+          />
+          <input
+            aria-label="Unit"
+            disabled={updating}
+            onChange={(event) => setUnit(event.currentTarget.value)}
+            placeholder="Unit"
+            required
+            value={unit}
+          />
+          <button className="secondary-button" disabled={updating}>
+            Add item
+          </button>
+        </form>
+      ) : null}
     </section>
+  );
+}
+
+type ActiveGroceryItemValue = Extract<
+  GroceryList,
+  { kind: 'active' }
+>['items'][number];
+
+function ActiveGroceryItem({
+  item,
+  onChange,
+  updating,
+}: {
+  readonly item: ActiveGroceryItemValue;
+  readonly onChange: (change: GroceryListChange) => void;
+  readonly updating: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(item.name);
+  const [quantity, setQuantity] = useState(String(item.quantity));
+  const [unit, setUnit] = useState(item.unit);
+
+  function save(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    onChange({
+      action: 'update-item',
+      itemId: item.id,
+      name,
+      quantity: Number(quantity),
+      unit,
+    });
+    setEditing(false);
+  }
+
+  return (
+    <li className={item.checked ? 'grocery-item-checked' : undefined}>
+      {editing ? (
+        <form className="grocery-edit-item" onSubmit={save}>
+          <input
+            aria-label="Item name"
+            disabled={updating}
+            onChange={(event) => setName(event.currentTarget.value)}
+            required
+            value={name}
+          />
+          <input
+            aria-label="Quantity"
+            disabled={updating}
+            min="0.01"
+            onChange={(event) => setQuantity(event.currentTarget.value)}
+            required
+            step="any"
+            type="number"
+            value={quantity}
+          />
+          <input
+            aria-label="Unit"
+            disabled={updating}
+            onChange={(event) => setUnit(event.currentTarget.value)}
+            required
+            value={unit}
+          />
+          <button disabled={updating}>Save</button>
+          <button onClick={() => setEditing(false)} type="button">
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <>
+          <label>
+            <input
+              checked={item.checked}
+              disabled={updating}
+              onChange={(event) =>
+                onChange({
+                  action: 'set-checked',
+                  checked: event.currentTarget.checked,
+                  itemId: item.id,
+                })
+              }
+              type="checkbox"
+            />
+            <span>
+              {item.name}
+              {item.reviewRequired ? <small>Check quantities</small> : null}
+            </span>
+          </label>
+          <strong>{formatGroceryQuantity(item.quantity, item.unit)}</strong>
+          <span className="grocery-item-actions">
+            <button disabled={updating} onClick={() => setEditing(true)}>
+              Edit
+            </button>
+            <button
+              disabled={updating}
+              onClick={() =>
+                onChange({ action: 'remove-item', itemId: item.id })
+              }
+            >
+              Remove
+            </button>
+          </span>
+        </>
+      )}
+    </li>
   );
 }
 

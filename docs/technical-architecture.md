@@ -1,6 +1,6 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 4e complete
+Status: Approved; Phase 5a implemented
 Last reviewed: 2026-08-23
 
 ## Purpose and authority
@@ -260,23 +260,31 @@ step.
 ### Weekly plans
 
 - `weekly_plan`: one Monday-to-Sunday plan with `draft` or `approved` status,
-  an optimistic-concurrency version, and the validated current draft document.
+  approval timestamp, an optimistic-concurrency version, and the validated
+  current plan document.
   The document contains the 21 timetable slots, source recipe identifiers,
   combined batch scale, per-profile quarter-serving portions, daily macro
   summaries, generation diagnostics, and which meals are pinned during draft
   review.
-- `planned_meal_snapshot`: immutable recipe instructions, ingredients,
-  nutrition, quantities, and attribution used by that plan revision.
-- `grocery_list` and `grocery_item`: generated requirements plus user additions,
-  overrides, deletions, and checked state.
+- `weekly_plan.meal_snapshots`: a bounded JSONB array containing immutable
+  recipe instructions, ingredients, nutrition, quantities, tags, and source
+  attribution for each occupied slot at approval.
+- `grocery_list`: one independently versioned row per approved plan. Its bounded
+  JSONB item array contains generated requirements, user additions, overrides,
+  deletion tombstones, and checked state.
 
 Phase 4c implements only `weekly_plan`. The whole draft is a small, bounded
 aggregate (seven days and 21 slots), so one validated JSONB document keeps reads
 and replacements simple without premature child tables. Phase 4d calculates
 the provisional grocery list from the current recipe ingredients and planned
-batch portions without storing another mutable copy. Phase 5 adds immutable
-recipe snapshots at approval, when they can become the source of truth for the
-active plan and its grocery list.
+batch portions without storing another mutable copy. Phase 5a stores the
+snapshots and active grocery list atomically at approval. Keeping each bounded
+aggregate in JSONB avoids child tables while preserving independent optimistic
+concurrency for the shopping workflow.
+
+Draft pins are review controls and are removed at approval. Phase 5a keeps the
+approved timetable read-only; Phase 5b will allow only safe today/future edits,
+reconcile groceries from the stored snapshots, and retain earlier plan states.
 
 Historical status is derived from the plan's week rather than a background
 status-changing job. Past meal slots are immutable based on the current

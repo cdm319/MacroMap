@@ -121,11 +121,12 @@ invalid responses record actual token-derived cost. The cost classification is
 `increase` within the approved architecture and AI allowance, with no always-on
 compute.
 
-The matching OpenAI project budget must be configured before live AI is
-enabled. The application ceiling blocks further optional AI calls for the
-month; it must never be silently raised.
+The OpenAI project has a USD 20 hard monthly spend limit as a provider-side
+guardrail. MacroMap's stricter USD 5 application ceiling blocks further
+optional AI calls for the month and must never be silently raised.
 
-Reference: [official OpenAI model documentation](https://developers.openai.com/api/docs/models).
+References: [official OpenAI model documentation](https://developers.openai.com/api/docs/models)
+and [project spend-limit documentation](https://developers.openai.com/api/reference/typescript/resources/admin/subresources/organization/subresources/projects).
 
 ## Enforced AWS guardrails
 

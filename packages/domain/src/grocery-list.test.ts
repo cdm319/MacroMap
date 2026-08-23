@@ -84,15 +84,7 @@ describe('grocery list generation', () => {
 
   it('merges approved solid variants by weight and keeps true liquids in millilitres', () => {
     const ingredients = [
-      matchedIngredient(
-        'chicken breast',
-        1,
-        'item',
-        'chicken breast',
-        'cofid:18-290',
-        200,
-        'medium',
-      ),
+      ingredient('chicken breast', 1, 'item'),
       matchedIngredient(
         'chicken breasts',
         300,

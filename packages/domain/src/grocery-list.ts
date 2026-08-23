@@ -151,14 +151,28 @@ export function generateGroceryItems(
     }
   }
 
-  const unitsByIngredient = new Map<string, Set<string>>();
+  const consolidated = new Map<string, GroceryTotal>();
   for (const total of totals.values()) {
+    const identity =
+      normaliseIngredientName(total.name) || normalise(total.name);
+    const key = `${identity}\u0000${total.unit}`;
+    const current = consolidated.get(key);
+    if (current === undefined) {
+      consolidated.set(key, { ...total, identity });
+    } else {
+      current.quantity += total.quantity;
+      current.reviewRequired ||= total.reviewRequired;
+    }
+  }
+
+  const unitsByIngredient = new Map<string, Set<string>>();
+  for (const total of consolidated.values()) {
     const units = unitsByIngredient.get(total.identity) ?? new Set<string>();
     units.add(total.unit);
     unitsByIngredient.set(total.identity, units);
   }
 
-  return [...totals.values()]
+  return [...consolidated.values()]
     .map(({ identity, name, quantity, reviewRequired, unit }) => ({
       name,
       quantity: round(quantity),

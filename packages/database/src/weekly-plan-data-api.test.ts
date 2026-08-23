@@ -9,6 +9,110 @@ vi.mock('drizzle-orm/aws-data-api/pg', () => ({ drizzle: mocks.drizzle }));
 import { createDataApiWeeklyPlanRepository } from './weekly-plan-data-api.js';
 
 describe('Data API weekly plan repository', () => {
+  it('loads authorised recipe quantities with high-confidence canonical identities', async () => {
+    const recipeId = '00000000-0000-4000-8000-000000000201';
+    const recipeRows = [
+      {
+        id: recipeId,
+        nutritionProvenance: {
+          confidence: 'high',
+          datasetVersion: '2021',
+          matches: [
+            {
+              canonicalName: 'chicken breast',
+              cofidCode: '18-290',
+              cofidName: 'Chicken, breast, raw',
+              grams: 400,
+              ingredientIndex: 0,
+              matchConfidence: 'high',
+              quantitySource: 'metric',
+            },
+            {
+              canonicalName: 'garlic',
+              cofidCode: '13-145',
+              cofidName: 'Garlic, raw',
+              grams: 6,
+              ingredientIndex: 1,
+              matchConfidence: 'medium',
+              quantitySource: 'estimated_count',
+            },
+          ],
+          source: 'cofid',
+        },
+        servingCount: '2.00',
+      },
+    ];
+    const ingredientRows = [
+      {
+        ingredientIndex: 0,
+        name: 'chicken breasts',
+        quantity: '400.000',
+        recipeId,
+        unit: 'g',
+      },
+      {
+        ingredientIndex: 1,
+        name: 'garlic',
+        quantity: '2.000',
+        recipeId,
+        unit: 'cloves',
+      },
+    ];
+    mocks.drizzle.mockReturnValue({
+      select: vi
+        .fn()
+        .mockReturnValueOnce({
+          from: vi.fn(() => ({
+            innerJoin: vi.fn(() => ({
+              where: vi.fn().mockResolvedValue(recipeRows),
+            })),
+          })),
+        })
+        .mockReturnValueOnce({
+          from: vi.fn(() => ({
+            innerJoin: vi.fn(() => ({
+              innerJoin: vi.fn(() => ({
+                where: vi.fn(() => ({
+                  orderBy: vi.fn().mockResolvedValue(ingredientRows),
+                })),
+              })),
+            })),
+          })),
+        }),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(
+      repository.loadGroceryRecipes('subject-1', [recipeId]),
+    ).resolves.toEqual([
+      {
+        id: recipeId,
+        ingredients: [
+          {
+            canonical: { id: 'cofid:18-290', name: 'chicken breast' },
+            name: 'chicken breasts',
+            quantity: 400,
+            unit: 'g',
+          },
+          {
+            canonical: null,
+            name: 'garlic',
+            quantity: 2,
+            unit: 'cloves',
+          },
+        ],
+        servingCount: 2,
+      },
+    ]);
+  });
+
   it('stores the complete draft in one transaction', async () => {
     const selectResults: unknown[][] = [
       [{ householdId: '00000000-0000-4000-8000-000000000001' }],

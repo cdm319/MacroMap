@@ -79,6 +79,7 @@ function createRepository(
     plans: {
       find: vi.fn().mockResolvedValue(undefined),
       loadContext: vi.fn().mockResolvedValue(undefined),
+      loadGroceryRecipes: vi.fn().mockResolvedValue([]),
       replace: vi.fn().mockResolvedValue(undefined),
       ...planOverrides,
     },
@@ -499,6 +500,96 @@ describe('authenticated household API', () => {
 
     expect(find).toHaveBeenCalledWith('subject-1', '2026-08-24');
     expect(response.statusCode).toBe(200);
+  });
+
+  it('builds a grocery list from the current draft portions', async () => {
+    const plan = storedWeeklyPlan();
+    const loadGroceryRecipes = vi.fn().mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000201',
+        ingredients: [
+          {
+            canonical: { id: 'cofid:11-001', name: 'rolled oats' },
+            name: 'oats',
+            quantity: 400,
+            unit: 'g',
+          },
+          {
+            canonical: null,
+            name: 'milk',
+            quantity: 1,
+            unit: 'l',
+          },
+        ],
+        servingCount: 2,
+      },
+    ]);
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      { find: vi.fn().mockResolvedValue(plan), loadGroceryRecipes },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('GET /v1/weekly-plans/{weekStart}/grocery-list', {
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(loadGroceryRecipes).toHaveBeenCalledWith('subject-1', [
+      '00000000-0000-4000-8000-000000000201',
+    ]);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body ?? '{}')).toEqual({
+      items: [
+        {
+          name: 'milk',
+          quantity: 18_375,
+          reviewRequired: false,
+          unit: 'ml',
+        },
+        {
+          name: 'rolled oats',
+          quantity: 7_350,
+          reviewRequired: false,
+          unit: 'g',
+        },
+      ],
+      planVersion: 1,
+      weekStart: '2026-08-24',
+    });
+  });
+
+  it('reports an incomplete grocery list instead of omitting a recipe', async () => {
+    const repository = createRepository(
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        find: vi.fn().mockResolvedValue(storedWeeklyPlan()),
+        loadGroceryRecipes: vi.fn().mockResolvedValue([]),
+      },
+    );
+
+    const response = await handleRequest(
+      repository,
+      event('GET /v1/weekly-plans/{weekStart}/grocery-list', {
+        pathParameters: { weekStart: '2026-08-24' },
+        subject: 'subject-1',
+      }),
+    );
+
+    expect(response.statusCode).toBe(422);
+    expect(JSON.parse(response.body ?? '{}')).toMatchObject({
+      error: { code: 'GROCERY_LIST_INCOMPLETE' },
+    });
   });
 
   it('pins one meal using the current draft version', async () => {

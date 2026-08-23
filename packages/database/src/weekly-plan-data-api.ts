@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { RDSDataClient } from '@aws-sdk/client-rds-data';
-import type { MealType, RecipeNutrition } from '@macromap/contracts';
-import type { GeneratedWeeklyPlan, PlanningRecipe } from '@macromap/domain';
+import type {
+  MealType,
+  RecipeNutrition,
+  RecipeNutritionProvenance,
+} from '@macromap/contracts';
+import type {
+  GeneratedWeeklyPlan,
+  GroceryRecipe,
+  PlanningRecipe,
+} from '@macromap/domain';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/aws-data-api/pg';
 import type { DataApiDatabaseConfig } from './data-api.js';
@@ -51,6 +59,10 @@ export interface WeeklyPlanRepository {
     subject: string,
     weekStart: string,
   ): Promise<WeeklyPlanContext | undefined>;
+  loadGroceryRecipes(
+    subject: string,
+    recipeIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<GroceryRecipe>>;
   replace(
     subject: string,
     plan: GeneratedWeeklyPlan,
@@ -241,6 +253,67 @@ export function createDataApiWeeklyPlanRepository(
       };
     },
 
+    async loadGroceryRecipes(subject, recipeIds) {
+      const ids = [...new Set(recipeIds)];
+      if (ids.length === 0) return [];
+      const authorisedRecipes = and(
+        eq(accountIdentities.cognitoSubject, subject),
+        inArray(recipes.id, ids),
+      );
+      const [recipeRows, ingredientRows] = await Promise.all([
+        database
+          .select({
+            id: recipes.id,
+            nutritionProvenance: recipes.nutritionProvenance,
+            servingCount: recipes.servingCount,
+          })
+          .from(recipes)
+          .innerJoin(
+            accountIdentities,
+            eq(accountIdentities.householdId, recipes.householdId),
+          )
+          .where(authorisedRecipes),
+        database
+          .select({
+            ingredientIndex: recipeIngredients.sortOrder,
+            name: recipeIngredients.name,
+            quantity: recipeIngredients.quantity,
+            recipeId: recipeIngredients.recipeId,
+            unit: recipeIngredients.unit,
+          })
+          .from(recipeIngredients)
+          .innerJoin(recipes, eq(recipes.id, recipeIngredients.recipeId))
+          .innerJoin(
+            accountIdentities,
+            eq(accountIdentities.householdId, recipes.householdId),
+          )
+          .where(authorisedRecipes)
+          .orderBy(
+            asc(recipeIngredients.recipeId),
+            asc(recipeIngredients.sortOrder),
+          ),
+      ]);
+      const ingredientsByRecipe = groupByRecipeId(ingredientRows);
+
+      return recipeRows.map((recipe) => {
+        const canonical = groceryCanonicalIngredients(
+          recipe.nutritionProvenance,
+        );
+        return {
+          id: recipe.id,
+          ingredients: (ingredientsByRecipe.get(recipe.id) ?? []).map(
+            (ingredient) => ({
+              canonical: canonical.get(ingredient.ingredientIndex) ?? null,
+              name: ingredient.name,
+              quantity: Number(ingredient.quantity),
+              unit: ingredient.unit,
+            }),
+          ),
+          servingCount: Number(recipe.servingCount),
+        };
+      });
+    },
+
     async replace(subject, plan, expectedVersion) {
       const now = new Date();
       const stored = await database.transaction(async (transaction) => {
@@ -304,6 +377,26 @@ export function createDataApiWeeklyPlanRepository(
           };
     },
   };
+}
+
+function groceryCanonicalIngredients(
+  provenance: RecipeNutritionProvenance | null,
+): Map<number, { id: string; name: string }> {
+  const canonical = new Map<number, { id: string; name: string }>();
+  if (provenance === null || !('matches' in provenance)) {
+    return canonical;
+  }
+  for (const match of provenance.matches) {
+    if (match.matchConfidence !== 'high') continue;
+    canonical.set(match.ingredientIndex, {
+      id:
+        'cofidCode' in match
+          ? `cofid:${match.cofidCode}`
+          : `${match.foodSource}:${match.foodCode}`,
+      name: match.canonicalName,
+    });
+  }
+  return canonical;
 }
 
 function batchesOf<T>(values: ReadonlyArray<T>, size: number): T[][] {

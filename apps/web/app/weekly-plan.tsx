@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  GroceryList,
   MealType,
   SessionResponse,
   WeeklyPlan,
@@ -10,6 +11,7 @@ import type { ApiConfig } from './api-client';
 import { MealReplacementDialog } from './meal-replacement-dialog';
 import {
   generateWeeklyPlan,
+  getGroceryList,
   getWeeklyPlan,
   updateWeeklyPlan,
   type WeeklyPlanChange,
@@ -23,7 +25,12 @@ interface WeeklyPlanViewProps {
 type PlanState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'empty' }
-  | { readonly kind: 'ready'; readonly plan: WeeklyPlan }
+  | {
+      readonly groceryError?: string;
+      readonly groceryList: GroceryList | null;
+      readonly kind: 'ready';
+      readonly plan: WeeklyPlan;
+    }
   | { readonly kind: 'error'; readonly message: string };
 
 interface SelectedSlot {
@@ -74,13 +81,11 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     setGenerating(true);
     setMessage(undefined);
     try {
-      setState({
-        kind: 'ready',
-        plan: await generateWeeklyPlan(api, weekStart, {
-          preservePins: !startOver,
-          ...(plan === null ? {} : { version: plan.version }),
-        }),
+      const updated = await generateWeeklyPlan(api, weekStart, {
+        preservePins: !startOver,
+        ...(plan === null ? {} : { version: plan.version }),
       });
+      setState(await readyPlanState(api, weekStart, updated));
     } catch (error) {
       if (plan === null)
         setState({ kind: 'error', message: messageFrom(error) });
@@ -102,7 +107,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
         change,
         plan.version,
       );
-      setState({ kind: 'ready', plan: updated });
+      setState(await readyPlanState(api, weekStart, updated));
     } finally {
       setUpdatingSlot(undefined);
     }
@@ -222,6 +227,8 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
       )}
       {plan !== null ? (
         <Plan
+          groceryError={state.kind === 'ready' ? state.groceryError : undefined}
+          groceryList={state.kind === 'ready' ? state.groceryList : null}
           onPin={(date, mealType, pinned) =>
             void setPinned(date, mealType, pinned)
           }
@@ -230,6 +237,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
           }
           onReplace={setReplacement}
           plan={plan}
+          refreshGrocery={() => void load()}
           session={session}
           updatingSlot={updatingSlot}
         />
@@ -248,13 +256,18 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
 }
 
 function Plan({
+  groceryError,
+  groceryList,
   onPin,
   onPortion,
   onReplace,
   plan,
+  refreshGrocery,
   session,
   updatingSlot,
 }: {
+  readonly groceryError: string | undefined;
+  readonly groceryList: GroceryList | null;
   readonly onPin: (date: string, mealType: MealType, pinned: boolean) => void;
   readonly onPortion: (
     date: string,
@@ -264,6 +277,7 @@ function Plan({
   ) => void;
   readonly onReplace: (slot: SelectedSlot) => void;
   plan: WeeklyPlan;
+  readonly refreshGrocery: () => void;
   session: SessionResponse;
   readonly updatingSlot: string | undefined;
 }) {
@@ -284,6 +298,11 @@ function Plan({
           This draft meets the core planning ranges.
         </p>
       )}
+      <GroceryListSection
+        error={groceryError}
+        groceryList={groceryList}
+        onRetry={refreshGrocery}
+      />
       <div className="weekly-timetable">
         {plan.days.map((day) => (
           <article className="plan-day" key={day.date}>
@@ -434,6 +453,50 @@ function Plan({
   );
 }
 
+function GroceryListSection({
+  error,
+  groceryList,
+  onRetry,
+}: {
+  readonly error: string | undefined;
+  readonly groceryList: GroceryList | null;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <section className="grocery-list" aria-labelledby="grocery-list-title">
+      <header>
+        <div>
+          <p className="eyebrow">Updates with your draft</p>
+          <h2 id="grocery-list-title">Grocery list</h2>
+        </div>
+        <p>{groceryList?.items.length ?? 0} items</p>
+      </header>
+      {groceryList === null ? (
+        <div className="grocery-list-error" role="alert">
+          <p>{error ?? 'MacroMap could not build this grocery list.'}</p>
+          <button className="secondary-button" onClick={onRetry} type="button">
+            Try again
+          </button>
+        </div>
+      ) : groceryList.items.length === 0 ? (
+        <p className="grocery-list-empty">This draft has no ingredients yet.</p>
+      ) : (
+        <ul>
+          {groceryList.items.map((item) => (
+            <li key={`${item.name}:${item.unit}`}>
+              <span>
+                {item.name}
+                {item.reviewRequired ? <small>Check quantities</small> : null}
+              </span>
+              <strong>{formatGroceryQuantity(item.quantity, item.unit)}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Macro({
   label,
   planned,
@@ -528,6 +591,14 @@ function formatServings(value: number): string {
   return `${Number.isInteger(value) ? value : value.toFixed(2).replace(/0$/u, '')} ${value === 1 ? 'serving' : 'servings'}`;
 }
 
+function formatGroceryQuantity(quantity: number, unit: string): string {
+  const useLargerUnit = (unit === 'g' || unit === 'ml') && quantity >= 1_000;
+  const value = useLargerUnit ? quantity / 1_000 : quantity;
+  const displayUnit = useLargerUnit ? (unit === 'g' ? 'kg' : 'l') : unit;
+  const decimalPlaces = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+  return `${Number(value.toFixed(decimalPlaces))} ${displayUnit}`;
+}
+
 function messageFrom(error: unknown): string {
   return error instanceof Error
     ? error.message
@@ -540,8 +611,31 @@ async function loadPlanState(
 ): Promise<PlanState> {
   try {
     const plan = await getWeeklyPlan(api, weekStart);
-    return plan === null ? { kind: 'empty' } : { kind: 'ready', plan };
+    return plan === null
+      ? { kind: 'empty' }
+      : readyPlanState(api, weekStart, plan);
   } catch (error) {
     return { kind: 'error', message: messageFrom(error) };
+  }
+}
+
+async function readyPlanState(
+  api: ApiConfig,
+  weekStart: string,
+  plan: WeeklyPlan,
+): Promise<PlanState> {
+  try {
+    const groceryList = await getGroceryList(api, weekStart);
+    if (groceryList.planVersion !== plan.version) {
+      throw new Error('The draft changed while its grocery list was loading.');
+    }
+    return { groceryList, kind: 'ready', plan };
+  } catch (error) {
+    return {
+      groceryError: messageFrom(error),
+      groceryList: null,
+      kind: 'ready',
+      plan,
+    };
   }
 }

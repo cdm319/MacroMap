@@ -1,8 +1,10 @@
 import {
   apiErrorSchema,
+  groceryListSchema,
   weeklyPlanGenerateRequestSchema,
   weeklyPlanMutationSchema,
   weeklyPlanSchema,
+  type GroceryList,
   type WeeklyPlan,
   type WeeklyPlanMutation,
 } from '@macromap/contracts';
@@ -25,6 +27,17 @@ export async function getWeeklyPlan(
   if (response.status === 404) return null;
   if (!response.ok) throw await responseError(response);
   return weeklyPlanSchema.parse(await response.json());
+}
+
+export async function getGroceryList(
+  config: ApiConfig,
+  weekStart: string,
+): Promise<GroceryList> {
+  const response = await apiRequest(
+    config,
+    `${config.baseUrl}/v1/weekly-plans/${weekStart}/grocery-list`,
+  );
+  return groceryListSchema.parse(await response.json());
 }
 
 export async function generateWeeklyPlan(

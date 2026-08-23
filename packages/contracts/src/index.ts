@@ -555,8 +555,26 @@ export const weeklyPlanSchema = z
   })
   .strict();
 
+export const groceryListSchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          name: z.string().trim().min(1),
+          quantity: z.number().positive(),
+          reviewRequired: z.boolean(),
+          unit: z.string().trim().min(1),
+        })
+        .strict(),
+    ),
+    planVersion: z.number().int().positive(),
+    weekStart: localDateSchema,
+  })
+  .strict();
+
 export type ApiError = z.infer<typeof apiErrorSchema>;
 export type CognitoRuntimeConfig = z.infer<typeof cognitoRuntimeConfigSchema>;
+export type GroceryList = z.infer<typeof groceryListSchema>;
 export type HouseholdSettings = z.infer<typeof householdSettingsSchema>;
 export type MacroTargets = z.infer<typeof macroTargetsSchema>;
 export type MealType = z.infer<typeof mealTypeSchema>;

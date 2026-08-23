@@ -332,6 +332,15 @@ export class MacroMapStack extends Stack {
       methods: [HttpMethod.POST],
       path: '/v1/weekly-plans/{weekStart}/generate',
     });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
+        'GroceryListIntegration',
+        sessionFunction,
+      ),
+      methods: [HttpMethod.GET],
+      path: '/v1/weekly-plans/{weekStart}/grocery-list',
+    });
     new HttpStage(this, 'DefaultStage', {
       autoDeploy: true,
       httpApi: api,

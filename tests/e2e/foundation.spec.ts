@@ -702,6 +702,31 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
       return route.fulfill({ contentType: 'application/json', json: plan });
     },
   );
+  await page.route(
+    `https://api.example.test/v1/weekly-plans/${weekStart}/grocery-list`,
+    (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        json: {
+          items: [
+            {
+              name: 'rolled oats',
+              quantity: plan.version === 1 ? 700 : 900,
+              reviewRequired: false,
+              unit: 'g',
+            },
+            {
+              name: 'garlic',
+              quantity: 2,
+              reviewRequired: true,
+              unit: 'clove',
+            },
+          ],
+          planVersion: plan.version,
+          weekStart,
+        },
+      }),
+  );
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan', exact: true }).click();
@@ -713,6 +738,11 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await expect(page.locator('.plan-day')).toHaveCount(7);
   await expect(page.locator('.meal-slot')).toHaveCount(21);
   await expect(page.getByText('On target')).toHaveCount(14);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Grocery list' }),
+  ).toBeVisible();
+  await expect(page.getByText('700 g')).toBeVisible();
+  await expect(page.getByText('Check quantities')).toBeVisible();
 
   const wednesday = page.locator('.plan-day').nth(2);
   const firstMetric = wednesday.locator('.day-macros dl div').first();
@@ -760,6 +790,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   ]);
   await chrisPortion.selectOption('1.5');
   await expect(chrisPortion).toHaveValue('1.5');
+  await expect(page.getByText('900 g')).toBeVisible();
   await expect(
     mondayDinner.getByText('Cook 2.25 servings total'),
   ).toBeVisible();

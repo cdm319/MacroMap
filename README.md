@@ -62,6 +62,6 @@ applied manually by the owner before merging the code that uses them. Phase 5a
 uses `007-active-week.sql`; the owner applied it to production on 23 August 2026. It adds nullable approval snapshot fields and one active grocery-list
 table without transforming existing data, and must not be reapplied. Phase 5b
 reuses that structure and has no database command for the owner to run. Phase
-5c requires the additive `008-ai-calls.sql` update and an owner-managed
-`/macromap/production/openai-api-key` SSM SecureString before merge; neither is
-created or applied by CI.
+5c requires the additive `008-ai-calls.sql` update and an owner-managed Secrets
+Manager secret named `macromap/production/openai-api-key` before merge; neither
+is created or applied by CI.

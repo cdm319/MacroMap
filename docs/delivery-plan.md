@@ -1,7 +1,7 @@
 # MacroMap MVP delivery plan
 
 Status: Approved implementation sequence; Phase 5c implemented
-Last reviewed: 2026-08-23
+Last reviewed: 2026-08-24
 
 ## Delivery principles
 

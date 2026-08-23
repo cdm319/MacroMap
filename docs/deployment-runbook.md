@@ -1,7 +1,7 @@
 # MacroMap production deployment runbook
 
 Status: Phase 5c pre-release
-Last reviewed: 2026-08-23
+Last reviewed: 2026-08-24
 
 ## Boundaries
 
@@ -89,10 +89,10 @@ repository has one deployment variable:
 `MACROMAP_BUDGET_EMAIL` is an environment secret for the USD 8 and USD 15 budget
 notifications. Never store its value in the repository.
 
-Phase 5c also expects `/macromap/production/openai-api-key` to exist as an SSM
-Standard SecureString in `eu-west-2`. The key is an owner-managed runtime secret,
-not a GitHub variable or secret, and the deployment role does not need to read
-it. The planner Lambda can decrypt only that named parameter.
+Phase 5c also expects `macromap/production/openai-api-key` to exist in Secrets
+Manager in `eu-west-2`. The key is an owner-managed runtime secret, not a GitHub
+variable or secret, and the deployment role does not need to read it. The
+planner Lambda can read only that named secret.
 
 The account-level GitHub OIDC provider for `token.actions.githubusercontent.com`
 and CDK bootstrap stacks in `eu-west-2` and `us-east-1` must already exist. The

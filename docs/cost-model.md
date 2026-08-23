@@ -1,7 +1,7 @@
 # MacroMap cost model and guardrails
 
 Status: Approved and deployed for MVP
-Prices checked: 2026-08-23
+Prices checked: 2026-08-24
 AWS region: `eu-west-2` unless stated otherwise
 
 Phase 1 was deployed on 17 August 2026. Both stacks completed successfully, the
@@ -33,7 +33,7 @@ is about USD 0.07 per active hour.
 | Aurora active 1 hour/day                                     |                              $2.10 |
 | Aurora active 2 hours/day                                    |                              $4.20 |
 | Aurora accidentally active continuously                      |                             $51.10 |
-| One Secrets Manager database secret                          |                              $0.40 |
+| Two Secrets Manager secrets                                  |                              $0.80 |
 | 1 GB Aurora storage                                          |                              $0.10 |
 | Route 53 hosted zone                                         | $0 additional; reuse existing zone |
 | Up to 1,000 maximum-size recipe photos in S3                 |                        About $0.12 |
@@ -55,6 +55,7 @@ Reference pricing:
 - [EventBridge pricing](https://aws.amazon.com/eventbridge/pricing/)
 - [Route 53 pricing](https://aws.amazon.com/route53/pricing/)
 - [S3 pricing](https://aws.amazon.com/s3/pricing/)
+- [Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/)
 
 ### Recipe photo storage
 
@@ -110,14 +111,15 @@ resource, schema, provider, schedule, or standing compute, so its cost
 classification is `none`.
 
 Phase 5c adds one authenticated route to the existing bounded planner Lambda,
-one Standard SSM SecureString parameter supplied by the owner, and a small
-Aurora usage ledger. Each request sends at most 500 bounded recipe summaries,
-allows at most 800 output tokens, and retries once only when structured output
-is invalid. Before each attempt the application reserves its conservative
-maximum cost against a USD 5 UTC-calendar-month ceiling. Failed reservations
-remain charged at that maximum; successful and structurally invalid responses
-record actual token-derived cost. The cost classification is `increase` within
-the already approved AI allowance, with no always-on compute.
+one owner-supplied Secrets Manager secret at approximately USD 0.40 per month,
+and a small Aurora usage ledger. Each request sends at most 500 bounded recipe
+summaries, allows at most 800 output tokens, and retries once only when
+structured output is invalid. Before each attempt the application reserves its
+conservative maximum cost against a USD 5 UTC-calendar-month ceiling. Failed
+reservations remain charged at that maximum; successful and structurally
+invalid responses record actual token-derived cost. The cost classification is
+`increase` within the approved architecture and AI allowance, with no always-on
+compute.
 
 The matching OpenAI project budget must be configured before live AI is
 enabled. The application ceiling blocks further optional AI calls for the

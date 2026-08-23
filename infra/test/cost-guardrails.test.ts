@@ -123,7 +123,7 @@ describe('approved infrastructure foundation', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Environment: {
         Variables: {
-          OPENAI_API_KEY_PARAMETER_NAME: '/macromap/production/openai-api-key',
+          OPENAI_API_KEY_SECRET_NAME: 'macromap/production/openai-api-key',
         },
       },
       MemorySize: 1024,
@@ -132,7 +132,10 @@ describe('approved infrastructure foundation', () => {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
-            Action: 'ssm:GetParameter',
+            Action: Match.arrayWith([
+              'secretsmanager:GetSecretValue',
+              'secretsmanager:DescribeSecret',
+            ]),
             Resource: Match.anyValue(),
           }),
         ]),
@@ -140,7 +143,7 @@ describe('approved infrastructure foundation', () => {
     });
     expect(
       JSON.stringify(template.findResources('AWS::IAM::Policy')),
-    ).toContain('parameter/macromap/production/openai-api-key');
+    ).toContain('secret:macromap/production/openai-api-key');
   });
 
   it('runs one bounded Friday schedule in the London timezone', () => {

@@ -60,7 +60,7 @@ export async function handler(
   revisionInterpreter ??= createOpenAiRevisionInterpreter({
     calls: createDataApiAiCallRepository(database),
     getApiKey: createOpenAiApiKeyProvider(
-      requireEnvironment('OPENAI_API_KEY_PARAMETER_NAME'),
+      requireEnvironment('OPENAI_API_KEY_SECRET_NAME'),
     ),
   });
   return handlePlannerRequest(

@@ -1,7 +1,7 @@
 # MacroMap technical architecture
 
 Status: Approved; Phase 5c implemented
-Last reviewed: 2026-08-23
+Last reviewed: 2026-08-24
 
 ## Purpose and authority
 
@@ -210,7 +210,7 @@ Automatic generation creates a draft only; it never approves a plan.
 ### Configuration and secrets
 
 - The database credential is held in AWS Secrets Manager and managed by RDS.
-- The OpenAI API key is held in a Standard SSM SecureString parameter.
+- The OpenAI API key is held in an owner-managed AWS Secrets Manager secret.
 - Non-secret configuration is validated at Lambda startup.
 - The static application loads `/config.json` at runtime. Local development
   commits only a `mode=local` seam; CDK generates the production API endpoint,

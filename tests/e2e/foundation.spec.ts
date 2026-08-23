@@ -748,6 +748,24 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
                   source: 'generated',
                   unit: 'g',
                 },
+                {
+                  checked: false,
+                  id: '00000000-0000-4000-8000-000000000502',
+                  name: 'extra long ingredient name',
+                  quantity: 12.5,
+                  reviewRequired: true,
+                  source: 'generated',
+                  unit: 'ml',
+                },
+                {
+                  checked: false,
+                  id: '00000000-0000-4000-8000-000000000503',
+                  name: 'salt',
+                  quantity: 2,
+                  reviewRequired: false,
+                  source: 'user',
+                  unit: 'g',
+                },
               ],
               kind: 'active',
               planVersion: plan.version,
@@ -911,6 +929,24 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   const oats = page.getByRole('checkbox', { name: 'rolled oats' });
   await oats.click();
   await expect(oats).toBeChecked();
+  const editOats = page.getByRole('button', { name: 'Edit rolled oats' });
+  const removeOats = page.getByRole('button', { name: 'Remove rolled oats' });
+  await expect(editOats.locator('svg')).toHaveCount(1);
+  await expect(removeOats.locator('svg')).toHaveCount(1);
+  const quantityRightEdges = await page
+    .locator('.grocery-item-active > strong')
+    .evaluateAll((quantities) =>
+      quantities.map((quantity) => quantity.getBoundingClientRect().right),
+    );
+  const actionLeftEdges = await page
+    .locator('.grocery-item-actions')
+    .evaluateAll((actions) =>
+      actions.map((action) => action.getBoundingClientRect().left),
+    );
+  expect(
+    Math.max(...quantityRightEdges) - Math.min(...quantityRightEdges),
+  ).toBe(0);
+  expect(Math.max(...actionLeftEdges) - Math.min(...actionLeftEdges)).toBe(0);
   await expect(page.getByRole('button', { name: 'Add item' })).toBeVisible();
 });
 

@@ -642,7 +642,8 @@ function createCandidates(
     .sort(
       (left, right) =>
         stableHash(`${input.weekStart}:${left.recipe.id}`) -
-        stableHash(`${input.weekStart}:${right.recipe.id}`),
+          stableHash(`${input.weekStart}:${right.recipe.id}`) ||
+        left.recipe.id.localeCompare(right.recipe.id, 'en-GB'),
     );
 }
 

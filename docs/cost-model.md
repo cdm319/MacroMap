@@ -136,11 +136,19 @@ before any shared Lambda free allowance. The cheaper rollback is to route
 generation through the API Lambda again and remove the planner function. No
 database or data rollback is involved.
 
-The scheduler count remains reserved for Phase 4e and no schedule is deployed
-yet. After this change is deployed, the application has one API Lambda with
-reserved concurrency 4, one planning Lambda with reserved concurrency 1, one
-Aurora writer, and no NAT Gateway, endpoint, load balancer, proxy, container
-service, or read replica.
+The owner approved the single weekly EventBridge Scheduler schedule on 23
+August 2026 as an `increase/uncertain` change. It invokes the planner about 4.3
+times per month. EventBridge Scheduler includes 14 million invocations per
+month at no charge; even without that allowance, the schedule itself would cost
+less than USD 0.000005 per month at USD 1 per million invocations. Allowing for
+one bounded planner run and one short Aurora wake each week, its routine
+incremental cost is expected to remain below USD 0.03 per month. The rollback
+is to remove the schedule and its trusted event path; no database or data
+rollback is involved.
+
+After Phase 4e, the application has one API Lambda with reserved concurrency 4,
+one planning Lambda with reserved concurrency 1, one Aurora writer, and no NAT
+Gateway, endpoint, load balancer, proxy, container service, or read replica.
 
 The synthesised template also contains CDK-managed helper functions for static
 asset deployment and the cross-region certificate reference. They run only

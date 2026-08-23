@@ -9,6 +9,34 @@ vi.mock('drizzle-orm/aws-data-api/pg', () => ({ drizzle: mocks.drizzle }));
 import { createDataApiWeeklyPlanRepository } from './weekly-plan-data-api.js';
 
 describe('Data API weekly plan repository', () => {
+  it('lists planning subjects in a stable order', async () => {
+    mocks.drizzle.mockReturnValue({
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          orderBy: vi
+            .fn()
+            .mockResolvedValue([
+              { subject: 'subject-1' },
+              { subject: 'subject-2' },
+            ]),
+        })),
+      })),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(repository.listPlanningSubjects()).resolves.toEqual([
+      'subject-1',
+      'subject-2',
+    ]);
+  });
+
   it('loads authorised recipe quantities with their nutrition matches', async () => {
     const recipeId = '00000000-0000-4000-8000-000000000201';
     const recipeRows = [

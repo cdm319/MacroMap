@@ -1,6 +1,6 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 4d complete
+Status: Approved; Phase 4e complete
 Last reviewed: 2026-08-23
 
 ## Purpose and authority
@@ -43,7 +43,7 @@ flowchart LR
     Browser -->|"short-lived signed URLs"| Media["Private S3 recipe media"]
     API -->|"ordinary requests"| ApiLambda["API Lambda"]
     API -->|"draft generation"| PlannerLambda["Planning Lambda"]
-    Schedule["Future EventBridge Scheduler<br/>Friday 17:00 Europe/London"] -.-> PlannerLambda
+    Schedule["EventBridge Scheduler<br/>Friday 17:00 Europe/London"] --> PlannerLambda
     ApiLambda --> DataApi["Aurora Data API"]
     PlannerLambda --> DataApi
     DataApi --> Database["Aurora PostgreSQL Serverless v2"]
@@ -274,8 +274,9 @@ Phase 4c implements only `weekly_plan`. The whole draft is a small, bounded
 aggregate (seven days and 21 slots), so one validated JSONB document keeps reads
 and replacements simple without premature child tables. Phase 4d calculates
 the provisional grocery list from the current recipe ingredients and planned
-batch portions without storing another mutable copy. Phase 4e adds immutable
-recipe snapshots for exact approved-plan reconciliation.
+batch portions without storing another mutable copy. Phase 5 adds immutable
+recipe snapshots at approval, when they can become the source of truth for the
+active plan and its grocery list.
 
 Historical status is derived from the plan's week rather than a background
 status-changing job. Past meal slots are immutable based on the current
@@ -348,9 +349,10 @@ portion as fixed. During each expansion the planner retains only the best 80
 scored states instead of materialising and sorting the full branching layer.
 The comparison order and deterministic result are unchanged.
 
-Interactive generation runs in the dedicated planning Lambda. Phase 4e adds an
-idempotent Friday invocation of that same application entry point; no scheduler
-is deployed yet.
+Interactive and scheduled generation run in the dedicated planning Lambda. The
+Friday schedule uses the London timezone, skips a week that already has a plan,
+and relies on the existing unique household/week constraint to make concurrent
+creation safe.
 
 The score must separate hard constraints, lexicographically ordered objectives,
 and reporting metrics. Its first nutrition objective penalises only breaches of

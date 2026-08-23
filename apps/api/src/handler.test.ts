@@ -78,6 +78,7 @@ function createRepository(
     },
     plans: {
       find: vi.fn().mockResolvedValue(undefined),
+      listPlanningSubjects: vi.fn().mockResolvedValue([]),
       loadContext: vi.fn().mockResolvedValue(undefined),
       loadGroceryRecipes: vi.fn().mockResolvedValue([]),
       replace: vi.fn().mockResolvedValue(undefined),

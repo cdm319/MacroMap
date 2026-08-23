@@ -66,7 +66,7 @@ describe('grocery list generation', () => {
 
     expect(items).toEqual([
       {
-        name: 'chicken breast',
+        name: 'chicken breasts',
         quantity: 926.796185,
         reviewRequired: false,
         unit: 'g',
@@ -82,7 +82,7 @@ describe('grocery list generation', () => {
     ]);
   });
 
-  it('merges approved solid variants by weight and keeps true liquids in millilitres', () => {
+  it('merges solid variants without singularising grocery names', () => {
     const ingredients = [
       ingredient('chicken breast', 1, 'item'),
       matchedIngredient(
@@ -111,7 +111,7 @@ describe('grocery list generation', () => {
         20,
         'medium',
       ),
-      matchedIngredient('egg', 1, 'item', 'egg', 'cofid:12-937', 60, 'medium'),
+      matchedIngredient('eggs', 1, 'item', 'egg', 'cofid:12-937', 60, 'medium'),
       matchedIngredient(
         'large eggs',
         2,
@@ -163,7 +163,7 @@ describe('grocery list generation', () => {
           unit: 'g',
         },
         { name: 'butter', quantity: 34.4, reviewRequired: false, unit: 'g' },
-        { name: 'egg', quantity: 200, reviewRequired: false, unit: 'g' },
+        { name: 'eggs', quantity: 200, reviewRequired: false, unit: 'g' },
         { name: 'coriander', quantity: 1.05, reviewRequired: false, unit: 'g' },
         {
           name: 'baking powder',
@@ -172,7 +172,12 @@ describe('grocery list generation', () => {
           unit: 'g',
         },
         { name: 'curry powder', quantity: 6, reviewRequired: false, unit: 'g' },
-        { name: 'chilli flake', quantity: 2, reviewRequired: false, unit: 'g' },
+        {
+          name: 'chilli flakes',
+          quantity: 2,
+          reviewRequired: false,
+          unit: 'g',
+        },
         {
           name: 'coconut oil',
           quantity: 13.8,

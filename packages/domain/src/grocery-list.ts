@@ -131,9 +131,7 @@ export function generateGroceryItems(
       const measurement = groceryMeasurement(ingredient);
       const key = `${identity}\u0000${measurement.unit}`;
       const quantity = measurement.quantity * scale;
-      const name =
-        matchedIdentity?.name ??
-        (normaliseIngredientName(ingredient.name) || ingredient.name.trim());
+      const name = groceryName(ingredient.name, matchedIdentity);
       const current = totals.get(key);
       if (current === undefined) {
         totals.set(key, {
@@ -146,7 +144,6 @@ export function generateGroceryItems(
       } else {
         current.quantity += quantity;
         current.reviewRequired ||= measurement.reviewRequired;
-        if (name.localeCompare(current.name, 'en-GB') < 0) current.name = name;
       }
     }
   }
@@ -241,6 +238,24 @@ function rawMeasurement(
 
 function normalise(value: string): string {
   return value.trim().toLocaleLowerCase('en-GB').replace(/\s+/gu, ' ');
+}
+
+function groceryName(
+  source: string,
+  match: GroceryNutritionMatch | null,
+): string {
+  const sourceName = normalise(source);
+  if (match === null) return sourceName;
+
+  const sourceWords = new Map(
+    sourceName
+      .split(' ')
+      .map((word) => [normaliseIngredientName(word), word] as const),
+  );
+  return match.name
+    .split(' ')
+    .map((word) => sourceWords.get(word) ?? word)
+    .join(' ');
 }
 
 function normaliseUnit(value: string): { factor: number; unit: string } {

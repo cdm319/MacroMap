@@ -84,14 +84,6 @@ async function fillIngredient(
   await page.getByLabel(`Ingredient ${index} name`).fill(name);
 }
 
-function upcomingMonday(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + ((8 - date.getDay()) % 7 || 7));
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join('-');
-}
-
 function addLocalDays(date: string, days: number): string {
   const value = new Date(`${date}T12:00:00`);
   value.setDate(value.getDate() + days);
@@ -553,6 +545,7 @@ test('bulk edits meal types for the shown recipes', async ({ page }) => {
 });
 
 test('generates and reviews a weekly timetable', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-21T12:00:00.000Z'));
   await page.setViewportSize({ height: 900, width: 1_280 });
   await page.addInitScript(() => {
     window.sessionStorage.setItem(
@@ -579,7 +572,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     }),
   );
 
-  const weekStart = upcomingMonday();
+  const weekStart = '2026-08-24';
   const pastWeekStart = addLocalDays(weekStart, -14);
   const recipeId = '00000000-0000-4000-8000-000000000201';
   const plan = {

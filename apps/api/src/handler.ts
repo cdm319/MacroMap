@@ -20,6 +20,7 @@ import {
   createDataApiRecipeRepository,
   type RecipeRepository,
 } from '@macromap/database';
+import { dataApiConfig, requireEnvironment } from './environment.js';
 import { databaseErrorResponse, errorResponse, jsonResponse } from './http.js';
 import {
   createS3RecipePhotoStore,
@@ -129,14 +130,6 @@ async function updateSettings(
     : sessionResponse(session, requestId);
 }
 
-function requireEnvironment(name: string): string {
-  const value = process.env[name];
-  if (value === undefined || value.trim() === '') {
-    throw new Error(`${name} is required.`);
-  }
-  return value;
-}
-
 export interface ApplicationDependencies {
   readonly households: HouseholdRepository;
   readonly imports: RecipeImportRepository;
@@ -149,11 +142,7 @@ export interface ApplicationDependencies {
 let dependencies: ApplicationDependencies | undefined;
 
 function getDependencies(): ApplicationDependencies {
-  const config = {
-    databaseName: requireEnvironment('DATABASE_NAME'),
-    resourceArn: requireEnvironment('DATABASE_RESOURCE_ARN'),
-    secretArn: requireEnvironment('DATABASE_SECRET_ARN'),
-  };
+  const config = dataApiConfig();
   dependencies ??= {
     households: createDataApiHouseholdRepository(config),
     imports: createDataApiRecipeImportRepository(config),

@@ -32,7 +32,8 @@ Current progress:
   avoidance, meal-type variation, recent dinner penalties, and shortfall
   diagnostics. Portions can be adjusted per profile, recipes can be replaced
   and pinned, and regeneration plans every unpinned slot around the fixed
-  meals.
+  meals. Generation uses a dedicated bounded planning Lambda and is covered at
+  a 500-recipe library size.
 - Phases 4d-4e, the remaining Phase 5 work, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
@@ -147,7 +148,8 @@ Deliverables:
   deterministic bounded planner; shortfall diagnostics; daily macro summaries;
   same-day duplicate avoidance; the three-breakfast, four-lunch, and five-dinner
   variety targets; the two-week dinner-history penalty; direct recipe
-  replacement and portion adjustment; and pinned-aware regeneration.
+  replacement and portion adjustment; pinned-aware regeneration; and isolated
+  planner compute sized for a 500-recipe library.
 - **4d — Grocery generation:** a provisional grocery list generated from the
   current plan, with compatible-unit and canonical-ingredient consolidation.
 - **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic

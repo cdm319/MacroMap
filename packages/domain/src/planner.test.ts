@@ -313,8 +313,8 @@ describe('weekly planner', () => {
     );
   });
 
-  it('handles a 222-recipe library without candidate-score explosion', () => {
-    const recipes = Array.from({ length: 222 }, (_, index) =>
+  it('handles a 500-recipe library without candidate-score explosion', () => {
+    const recipes = Array.from({ length: 500 }, (_, index) =>
       recipe(index + 100, `Recipe ${index + 1}`, 'breakfast', dinnerNutrition, {
         ingredients: Array.from(
           { length: 12 },
@@ -381,7 +381,7 @@ describe('weekly planner', () => {
         return new Set(recipeIds).size === recipeIds.length;
       }),
     ).toBe(true);
-  }, 2_500);
+  }, 15_000);
 
   it('reports unavoidable same-day repetition', () => {
     const onlyRecipe = recipe(10, 'Every meal', 'breakfast', dinnerNutrition, {

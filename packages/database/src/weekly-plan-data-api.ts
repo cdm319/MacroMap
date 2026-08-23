@@ -15,6 +15,8 @@ import {
   weeklyPlans,
 } from './schema.js';
 
+const planningRecipeBatchSize = 250;
+
 export interface WeeklyPlanContext {
   readonly people: ReadonlyArray<{
     readonly displayName: string;
@@ -171,26 +173,33 @@ export function createDataApiWeeklyPlanRepository(
           ),
       ]);
       const recipeIds = recipeRows.map(({ id }) => id);
-      const [ingredientRows, tagRows] =
-        recipeIds.length === 0
-          ? [[], []]
-          : await Promise.all([
-              database
-                .select({
-                  name: recipeIngredients.name,
-                  recipeId: recipeIngredients.recipeId,
-                })
-                .from(recipeIngredients)
-                .where(inArray(recipeIngredients.recipeId, recipeIds)),
-              database
-                .select({
-                  category: recipeTags.category,
-                  recipeId: recipeTags.recipeId,
-                  value: recipeTags.value,
-                })
-                .from(recipeTags)
-                .where(inArray(recipeTags.recipeId, recipeIds)),
-            ]);
+      const recipeIdBatches = batchesOf(recipeIds, planningRecipeBatchSize);
+      const details = await Promise.all(
+        recipeIdBatches.map(async (batch) => {
+          const [ingredients, tags] = await Promise.all([
+            database
+              .select({
+                name: recipeIngredients.name,
+                recipeId: recipeIngredients.recipeId,
+              })
+              .from(recipeIngredients)
+              .where(inArray(recipeIngredients.recipeId, batch)),
+            database
+              .select({
+                category: recipeTags.category,
+                recipeId: recipeTags.recipeId,
+                value: recipeTags.value,
+              })
+              .from(recipeTags)
+              .where(inArray(recipeTags.recipeId, batch)),
+          ]);
+          return { ingredients, tags };
+        }),
+      );
+      const ingredientsByRecipe = groupByRecipeId(
+        details.flatMap(({ ingredients }) => ingredients),
+      );
+      const tagsByRecipe = groupByRecipeId(details.flatMap(({ tags }) => tags));
 
       return {
         people: profileRows.map((profile) => ({
@@ -206,15 +215,15 @@ export function createDataApiWeeklyPlanRepository(
           ),
         ),
         recipes: recipeRows.flatMap((recipe) => {
-          const tags = tagRows.filter(({ recipeId }) => recipeId === recipe.id);
+          const tags = tagsByRecipe.get(recipe.id) ?? [];
           const mealTypes = tagValues(tags, 'meal_type') as MealType[];
           if (mealTypes.length === 0) return [];
           return [
             {
               id: recipe.id,
-              ingredients: ingredientRows
-                .filter(({ recipeId }) => recipeId === recipe.id)
-                .map(({ name }) => name),
+              ingredients: (ingredientsByRecipe.get(recipe.id) ?? []).map(
+                ({ name }) => name,
+              ),
               mealTypes,
               nutrition: readRecipeNutrition(recipe),
               nutritionConfidence:
@@ -295,6 +304,26 @@ export function createDataApiWeeklyPlanRepository(
           };
     },
   };
+}
+
+function batchesOf<T>(values: ReadonlyArray<T>, size: number): T[][] {
+  const batches: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    batches.push(values.slice(index, index + size));
+  }
+  return batches;
+}
+
+function groupByRecipeId<T extends { readonly recipeId: string }>(
+  rows: ReadonlyArray<T>,
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const recipeRows = grouped.get(row.recipeId) ?? [];
+    recipeRows.push(row);
+    grouped.set(row.recipeId, recipeRows);
+  }
+  return grouped;
 }
 
 function readMacroTargets(row: {

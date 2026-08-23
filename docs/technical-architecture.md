@@ -41,8 +41,9 @@ flowchart LR
     Browser --> Auth["Amazon Cognito managed login"]
     Browser --> API["API Gateway HTTP API"]
     Browser -->|"short-lived signed URLs"| Media["Private S3 recipe media"]
-    API --> ApiLambda["API Lambda"]
-    Schedule["EventBridge Scheduler<br/>Friday 17:00 Europe/London"] --> PlannerLambda["Planning Lambda"]
+    API -->|"ordinary requests"| ApiLambda["API Lambda"]
+    API -->|"draft generation"| PlannerLambda["Planning Lambda"]
+    Schedule["Future EventBridge Scheduler<br/>Friday 17:00 Europe/London"] -.-> PlannerLambda
     ApiLambda --> DataApi["Aurora Data API"]
     PlannerLambda --> DataApi
     DataApi --> Database["Aurora PostgreSQL Serverless v2"]
@@ -135,11 +136,12 @@ authenticated household even though the MVP has only one household.
 
 ### API and compute
 
-API Gateway exposes a versioned `/v1` JSON API. One ARM64 Lambda handles
-interactive API requests. A second ARM64 Lambda invokes the same application
-services for scheduled weekly planning. Separate entry points provide distinct
-timeouts, concurrency limits, and least-privilege permissions without splitting
-the domain into services.
+API Gateway exposes a versioned `/v1` JSON API. One 256 MB ARM64 Lambda handles
+ordinary interactive requests with a 20-second timeout and reserved concurrency
+of four. Draft generation uses a second 1,024 MB ARM64 Lambda with a 28-second
+timeout and reserved concurrency of one. It receives only Data API permissions
+and can later serve scheduled weekly planning. Separate entry points isolate
+compute-heavy generation without splitting the domain into services.
 
 The API is stateless. Slow or resumable work must be represented by an
 idempotent application operation before another queue or orchestration service
@@ -329,12 +331,13 @@ The MVP uses a bounded, seeded search:
 Phase 4c uses each Monday date as the explicit seed, a beam width of 80, and
 meal-share targets of 25% breakfast, 30% lunch, and 45% dinner. Per-person
 servings range from 0.25 to one in quarter increments. This sensible bound is
-applied before macro optimisation. These are bounded search heuristics, not new
-user settings.
+applied before macro optimisation. During each expansion the planner retains
+only the best 80 scored states instead of materialising and sorting the full
+branching layer. The comparison order and deterministic result are unchanged.
 
-The interactive API Lambda currently generates drafts on request. Phase 4e adds
-the separate scheduled entry point and idempotent Friday invocation; Phase 4c
-does not add any AWS resource or standing cost.
+Interactive generation runs in the dedicated planning Lambda. Phase 4e adds an
+idempotent Friday invocation of that same application entry point; no scheduler
+is deployed yet.
 
 The score must separate hard constraints, lexicographically ordered objectives,
 and reporting metrics. Its first nutrition objective penalises only breaches of

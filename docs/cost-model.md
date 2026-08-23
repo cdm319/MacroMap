@@ -1,7 +1,7 @@
 # MacroMap cost model and guardrails
 
 Status: Approved and deployed for MVP
-Prices checked: 2026-08-18
+Prices checked: 2026-08-23
 AWS region: `eu-west-2` unless stated otherwise
 
 Phase 1 was deployed on 17 August 2026. Both stacks completed successfully, the
@@ -38,6 +38,7 @@ is about USD 0.07 per active hour.
 | Route 53 hosted zone                                         | $0 additional; reuse existing zone |
 | Up to 1,000 maximum-size recipe photos in S3                 |                        About $0.12 |
 | Static web, API, auth, scheduler, and logs at personal usage |           Expected $0 to low cents |
+| Planner Lambda at 100 ten-second generations/month           | About $0.02 before shared free use |
 
 The expected MVP total is roughly USD 2-6 per month, excluding the existing
 domain registration and assuming the database pauses correctly. Shared AWS free
@@ -110,7 +111,9 @@ Reference: [official OpenAI model documentation](https://developers.openai.com/a
 | Aurora idle pause                   | Five minutes                                      |
 | Aurora topology                     | One writer, no replicas, Standard storage         |
 | API Lambda reserved concurrency     | 4                                                 |
+| API Lambda memory and timeout       | 256 MB and 20 seconds                             |
 | Planner Lambda reserved concurrency | 1                                                 |
+| Planner Lambda memory and timeout   | 1,024 MB and 28 seconds                           |
 | API throttle                        | 5 requests/second, burst 10                       |
 | Lambda architecture                 | ARM64 where supported                             |
 | Application log retention           | 14 days                                           |
@@ -121,9 +124,17 @@ Reference: [official OpenAI model documentation](https://developers.openai.com/a
 | Recipe photos                       | One private bucket; 5 MiB per photo               |
 | Paid external services              | OpenAI only                                       |
 
-The scheduler and planner concurrency entries are maximums reserved for Phase
-4e; Phase 4c still creates neither resource and reuses the existing API Lambda.
-The deployed foundation has one API Lambda with reserved concurrency 4, one
+The owner approved the dedicated planner Lambda on 23 August 2026 as an
+`increase/uncertain` change. It has no standing compute charge and isolates
+generation from the smaller API Lambda. Normal use is expected to remain below
+one cent per month; 100 ten-second generations are approximately two cents
+before any shared Lambda free allowance. The cheaper rollback is to route
+generation through the API Lambda again and remove the planner function. No
+database or data rollback is involved.
+
+The scheduler count remains reserved for Phase 4e and no schedule is deployed
+yet. After this change is deployed, the application has one API Lambda with
+reserved concurrency 4, one planning Lambda with reserved concurrency 1, one
 Aurora writer, and no NAT Gateway, endpoint, load balancer, proxy, container
 service, or read replica.
 

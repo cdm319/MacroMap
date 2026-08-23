@@ -131,6 +131,19 @@ interface Candidate {
   };
 }
 
+interface PreparedRecipe {
+  readonly ingredientKeys: ReadonlyArray<string>;
+  readonly recipe: PlanningRecipe;
+  readonly tagKeys: Candidate['tagKeys'];
+}
+
+interface ScoredState {
+  readonly candidate: Candidate | null;
+  readonly order: number;
+  readonly score: ReadonlyArray<number>;
+  readonly state: PlanState;
+}
+
 interface NormalisedValues {
   readonly all: ReadonlyArray<string>;
   readonly unique: ReadonlySet<string>;
@@ -169,8 +182,12 @@ export function generateWeeklyPlan(
 ): GeneratedWeeklyPlan {
   validateInput(input);
 
+  const preparedRecipes = input.recipes.map(prepareRecipe);
   const candidates = new Map(
-    mealTypes.map((mealType) => [mealType, createCandidates(input, mealType)]),
+    mealTypes.map((mealType) => [
+      mealType,
+      createCandidates(input, mealType, preparedRecipes),
+    ]),
   );
   const fixed = fixedPlan(input, candidates);
   const recentDinnerIds = new Set(input.recentDinnerRecipeIds);
@@ -216,9 +233,11 @@ export function replaceWeeklyPlanMeal(
     readonly recipeId: string;
   },
 ): GeneratedWeeklyPlan {
-  const candidate = createCandidates(input, replacement.mealType).find(
-    ({ recipe }) => recipe.id === replacement.recipeId,
-  );
+  const candidate = createCandidates(
+    input,
+    replacement.mealType,
+    input.recipes.map(prepareRecipe),
+  ).find(({ recipe }) => recipe.id === replacement.recipeId);
   if (candidate === undefined) {
     throw new RangeError('Choose a planning-ready recipe for this meal.');
   }
@@ -340,7 +359,9 @@ function search(
     if (fixedMeals[slotIndex] !== undefined) continue;
     const mealType = mealTypes[slotIndex % mealTypes.length]!;
     const options = candidates.get(mealType)!;
-    const expanded = states.flatMap((state) => {
+    const best: ScoredState[] = [];
+    let order = 0;
+    for (const state of states) {
       const mealOptions: ReadonlyArray<Candidate | null> =
         options.length === 0
           ? [null]
@@ -351,7 +372,7 @@ function search(
               slotIndex,
               enforceVariation,
             );
-      return mealOptions.map((candidate) => {
+      for (const candidate of mealOptions) {
         const proposed = proposeMeal(
           state,
           slotIndex,
@@ -359,20 +380,71 @@ function search(
           input,
           recentDinnerIds,
         );
-        return {
+        keepBestState(best, {
           candidate,
+          order,
           score: scoreState(proposed),
           state: proposed,
-        };
-      });
-    });
-    states = expanded
-      .sort((left, right) => compareScores(left.score, right.score))
-      .slice(0, beamWidth)
+        });
+        order += 1;
+      }
+    }
+    states = best
+      .sort(compareScoredStates)
       .map(({ candidate, state }) => commitMeal(state, candidate, mealType));
   }
 
   return states[0] ?? initialState;
+}
+
+function keepBestState(states: ScoredState[], candidate: ScoredState): void {
+  if (states.length < beamWidth) {
+    states.push(candidate);
+    moveWorstStateUp(states, states.length - 1);
+    return;
+  }
+  if (compareScoredStates(candidate, states[0]!) >= 0) return;
+
+  states[0] = candidate;
+  moveWorstStateDown(states);
+}
+
+function moveWorstStateUp(states: ScoredState[], startIndex: number): void {
+  let index = startIndex;
+  while (index > 0) {
+    const parent = Math.floor((index - 1) / 2);
+    if (compareScoredStates(states[parent]!, states[index]!) >= 0) return;
+    [states[parent], states[index]] = [states[index]!, states[parent]!];
+    index = parent;
+  }
+}
+
+function moveWorstStateDown(states: ScoredState[]): void {
+  let index = 0;
+  while (true) {
+    const left = index * 2 + 1;
+    const right = left + 1;
+    let worst = index;
+    if (
+      left < states.length &&
+      compareScoredStates(states[left]!, states[worst]!) > 0
+    ) {
+      worst = left;
+    }
+    if (
+      right < states.length &&
+      compareScoredStates(states[right]!, states[worst]!) > 0
+    ) {
+      worst = right;
+    }
+    if (worst === index) return;
+    [states[index], states[worst]] = [states[worst]!, states[index]!];
+    index = worst;
+  }
+}
+
+function compareScoredStates(left: ScoredState, right: ScoredState): number {
+  return compareScores(left.score, right.score) || left.order - right.order;
 }
 
 function availableCandidates(
@@ -536,10 +608,12 @@ function validateInput(input: WeeklyPlanningInput): void {
 function createCandidates(
   input: WeeklyPlanningInput,
   mealType: MealType,
+  preparedRecipes: ReadonlyArray<PreparedRecipe>,
 ): ReadonlyArray<Candidate> {
-  return input.recipes
-    .filter((recipe) => recipe.mealTypes.includes(mealType))
-    .map((recipe) => {
+  return preparedRecipes
+    .filter(({ recipe }) => recipe.mealTypes.includes(mealType))
+    .map((prepared) => {
+      const { recipe } = prepared;
       const portions = input.people.map((person) => ({
         personId: person.id,
         servings: chooseServingSize(
@@ -549,7 +623,7 @@ function createCandidates(
         ),
       }));
       return {
-        ingredientKeys: [...new Set(recipe.ingredients.map(normalise))],
+        ...prepared,
         meal: {
           batchServings: portions.reduce(
             (total, portion) => total + portion.servings,
@@ -559,12 +633,6 @@ function createCandidates(
           recipeId: recipe.id,
           recipeTitle: recipe.title,
         },
-        recipe,
-        tagKeys: {
-          cuisines: normaliseValues(recipe.tags.cuisines),
-          flavours: normaliseValues(recipe.tags.flavours),
-          proteins: normaliseValues(recipe.tags.proteins),
-        },
       };
     })
     .sort(
@@ -572,6 +640,18 @@ function createCandidates(
         stableHash(`${input.weekStart}:${left.recipe.id}`) -
         stableHash(`${input.weekStart}:${right.recipe.id}`),
     );
+}
+
+function prepareRecipe(recipe: PlanningRecipe): PreparedRecipe {
+  return {
+    ingredientKeys: [...new Set(recipe.ingredients.map(normalise))],
+    recipe,
+    tagKeys: {
+      cuisines: normaliseValues(recipe.tags.cuisines),
+      flavours: normaliseValues(recipe.tags.flavours),
+      proteins: normaliseValues(recipe.tags.proteins),
+    },
+  };
 }
 
 function chooseServingSize(

@@ -596,7 +596,7 @@ function GroceryListSection({
                 />
               ))
             : groceryList.items.map((item) => (
-                <li key={`${item.name}:${item.unit}`}>
+                <li className="grocery-item" key={`${item.name}:${item.unit}`}>
                   <span>
                     {item.name}
                     {item.reviewRequired ? (
@@ -680,7 +680,11 @@ function ActiveGroceryItem({
   }
 
   return (
-    <li className={item.checked ? 'grocery-item-checked' : undefined}>
+    <li
+      className={`grocery-item grocery-item-active${
+        item.checked ? ' grocery-item-checked' : ''
+      }`}
+    >
       {editing ? (
         <form className="grocery-edit-item" onSubmit={save}>
           <input
@@ -734,21 +738,46 @@ function ActiveGroceryItem({
           </label>
           <strong>{formatGroceryQuantity(item.quantity, item.unit)}</strong>
           <span className="grocery-item-actions">
-            <button disabled={updating} onClick={() => setEditing(true)}>
-              Edit
+            <button
+              aria-label={`Edit ${item.name}`}
+              disabled={updating}
+              onClick={() => setEditing(true)}
+              title="Edit"
+              type="button"
+            >
+              <PencilIcon />
             </button>
             <button
+              aria-label={`Remove ${item.name}`}
               disabled={updating}
               onClick={() =>
                 onChange({ action: 'remove-item', itemId: item.id })
               }
+              title="Remove"
+              type="button"
             >
-              Remove
+              <CrossIcon />
             </button>
           </span>
         </>
       )}
     </li>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="m4 20 4-.8L19.2 8a2.8 2.8 0 0 0-4-4L4 15.2V20Zm10.5-13.5 3 3" />
+    </svg>
+  );
+}
+
+function CrossIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="m6 6 12 12M18 6 6 18" />
+    </svg>
   );
 }
 

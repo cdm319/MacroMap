@@ -64,11 +64,10 @@ existing data. Do not reapply it to production.
 Phase 5b reuses those columns and rows. It has no database schema or manual data
 operation.
 
-Phase 5c requires the reviewed additive
-`packages/database/sql/updates/008-ai-calls.sql` update before its application
-code is merged. It creates an empty per-household AI usage ledger and its lookup
-index. It does not transform existing data. Apply it once, verify the table and
-index, then do not reapply it.
+The owner applied and verified the additive
+`packages/database/sql/updates/008-ai-calls.sql` update in production on 24
+August 2026. It created an empty per-household AI usage ledger and its lookup
+index without transforming existing data. Do not reapply it.
 
 The expected USD 2-6 monthly cost envelope is now live. The
 database-not-pausing failure case remains approximately USD 51 per month. Check
@@ -89,10 +88,10 @@ repository has one deployment variable:
 `MACROMAP_BUDGET_EMAIL` is an environment secret for the USD 8 and USD 15 budget
 notifications. Never store its value in the repository.
 
-Phase 5c also expects `macromap/production/openai-api-key` to exist in Secrets
-Manager in `eu-west-2`. The key is an owner-managed runtime secret, not a GitHub
-variable or secret, and the deployment role does not need to read it. The
-planner Lambda can read only that named secret.
+The owner created the `macromap/production/openai-api-key` Secrets Manager
+secret in `eu-west-2` on 24 August 2026. The key is an owner-managed runtime
+secret, not a GitHub variable or secret, and the deployment role does not need
+to read it. The planner Lambda can read only that named secret.
 
 The account-level GitHub OIDC provider for `token.actions.githubusercontent.com`
 and CDK bootstrap stacks in `eu-west-2` and `us-east-1` must already exist. The

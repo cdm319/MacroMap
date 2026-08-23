@@ -57,8 +57,9 @@ Current progress:
 - Phase 5c is implemented in source. A bounded OpenAI interpretation step turns
   free text into a strict, versioned intent; deterministic code validates and
   applies the smallest viable draft change. The USD 5 monthly application
-  ceiling is reserved before every attempt and usage is recorded. This slice
-  awaits its additive `008-ai-calls.sql` production schema update, review, and
+  ceiling is reserved before every attempt and usage is recorded. The owner
+  applied and verified its additive `008-ai-calls.sql` production schema update
+  and created its runtime secret on 24 August 2026. This slice awaits review and
   merge.
 - Phase 6 has not started.
 

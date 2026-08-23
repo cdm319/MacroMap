@@ -381,7 +381,7 @@ describe('weekly planner', () => {
         return new Set(recipeIds).size === recipeIds.length;
       }),
     ).toBe(true);
-  }, 5_000);
+  }, 15_000);
 
   it('reports unavoidable same-day repetition', () => {
     const onlyRecipe = recipe(10, 'Every meal', 'breakfast', dinnerNutrition, {

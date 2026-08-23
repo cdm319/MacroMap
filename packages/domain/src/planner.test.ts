@@ -271,7 +271,7 @@ describe('weekly planner', () => {
     expect([...recipeCounts(plan, 'breakfast').keys()]).toEqual([breakfast.id]);
   });
 
-  it('never allocates more than one serving to a person', () => {
+  it('never automatically allocates more than one serving to a person', () => {
     const lightMeal = recipe(
       80,
       'Light meal',
@@ -567,30 +567,38 @@ describe('weekly planner', () => {
       date: '2026-08-24',
       mealType: 'dinner',
       personId: people[0].id,
-      servings: 0.5,
+      servings: 1.5,
     });
 
     expect(revised.days[0]?.slots[2]).toMatchObject({
       meal: {
-        batchServings: 1.25,
+        batchServings: 2.25,
         portions: [
-          { personId: people[0].id, servings: 0.5 },
+          { personId: people[0].id, servings: 1.5 },
           { personId: people[1].id, servings: 0.75 },
         ],
       },
       pinned: true,
     });
     expect(revised.days[0]?.macros[0]?.planned).toEqual({
-      carbsGrams: 131.8,
-      fatGrams: 52.7,
-      kcal: 1_317.5,
-      proteinGrams: 155,
+      carbsGrams: 208.3,
+      fatGrams: 83.3,
+      kcal: 2_082.5,
+      proteinGrams: 245,
     });
     expect(revised.days[0]?.macros[1]).toEqual(original.days[0]?.macros[1]);
     expect(revised.days.slice(1)).toEqual(original.days.slice(1));
     expect(revised.days[0]?.slots.slice(0, 2)).toEqual(
       original.days[0]?.slots.slice(0, 2),
     );
+    expect(() =>
+      setWeeklyPlanMealPortion(input, original, {
+        date: '2026-08-24',
+        mealType: 'dinner',
+        personId: people[0].id,
+        servings: 0.25,
+      }),
+    ).toThrow('Choose a valid portion between 0.5 and 2 servings.');
   });
 
   it('toggles a pin without changing the planned meal', () => {

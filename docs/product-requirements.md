@@ -26,7 +26,8 @@ draft automatically every week.
 - Targets apply to each person's complete day, not individual meals.
 - Both people eat the same recipe at each meal but may receive different
   portions.
-- Portions use quarter-serving increments from 0.25 to one serving per person.
+- Automatic planning uses quarter-serving increments from 0.5 to one serving
+  per person. A human can override a planned portion to 1.5 or 2 servings.
 - The planner prioritises sensible serving sizes over mathematically perfect
   macro matching.
 
@@ -151,10 +152,11 @@ lunch, dinner, or recipes with no meal type.
 
 ## Practical quantities
 
-- Individual portions are allocated in quarter-serving increments between 0.25
-  and one serving.
-- Either person's portion can be adjusted directly in the current draft. The
-  meal is then pinned so regeneration preserves the chosen portions.
+- Individual portions are automatically allocated in quarter-serving
+  increments between 0.5 and one serving.
+- Either person's portion can be adjusted directly in the current draft,
+  including explicit 1.5- or 2-serving overrides. The meal is then pinned so
+  regeneration preserves the chosen portions.
 - The combined quantity for both people determines the batch being cooked.
 - The whole recipe is scaled proportionally.
 - Weights and volumes are displayed at sensible cooking precision rather than

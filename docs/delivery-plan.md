@@ -143,9 +143,9 @@ Deliverables:
   recent-update and A-Z sorting, across the complete recipe library; bulk edit
   also filters by meal type or the absence of one.
 - **4c — Timetable and planning:** Monday-to-Sunday breakfast, lunch, and dinner
-  slots; quarter-serving portion allocation capped at one serving per person;
-  sensible batch rounding; a
-  deterministic bounded planner; shortfall diagnostics; daily macro summaries;
+  slots; automatic quarter-serving portion allocation capped at one serving
+  per person, with 1.5- and 2-serving human overrides; sensible batch rounding;
+  a deterministic bounded planner; shortfall diagnostics; daily macro summaries;
   same-day duplicate avoidance; the three-breakfast, four-lunch, and five-dinner
   variety targets; the two-week dinner-history penalty; direct recipe
   replacement and portion adjustment; pinned-aware regeneration; and isolated

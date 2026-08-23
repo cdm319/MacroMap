@@ -642,7 +642,7 @@ describe('authenticated household API', () => {
           date: '2026-08-24',
           mealType: 'dinner',
           personId: session.people[0].id,
-          servings: 0.5,
+          servings: 1.5,
           version: 1,
         },
         pathParameters: { weekStart: '2026-08-24' },
@@ -656,9 +656,9 @@ describe('authenticated household API', () => {
     expect(response.statusCode).toBe(200);
     expect(saved.days[0]!.slots[2]).toMatchObject({
       meal: {
-        batchServings: 1.25,
+        batchServings: 2.25,
         portions: [
-          { personId: session.people[0].id, servings: 0.5 },
+          { personId: session.people[0].id, servings: 1.5 },
           { personId: session.people[1].id, servings: 0.75 },
         ],
       },

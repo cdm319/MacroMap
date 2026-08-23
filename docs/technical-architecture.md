@@ -329,11 +329,12 @@ The MVP uses a bounded, seeded search:
 6. Persist the best plan plus machine-readable shortfall diagnostics.
 
 Phase 4c uses each Monday date as the explicit seed, a beam width of 80, and
-meal-share targets of 25% breakfast, 30% lunch, and 45% dinner. Per-person
-servings range from 0.25 to one in quarter increments. This sensible bound is
-applied before macro optimisation. During each expansion the planner retains
-only the best 80 scored states instead of materialising and sorting the full
-branching layer. The comparison order and deterministic result are unchanged.
+meal-share targets of 25% breakfast, 30% lunch, and 45% dinner. Automatic
+per-person servings range from 0.5 to one in quarter increments. A human may
+override a planned portion to 1.5 or 2 servings; regeneration treats that
+portion as fixed. During each expansion the planner retains only the best 80
+scored states instead of materialising and sorting the full branching layer.
+The comparison order and deterministic result are unchanged.
 
 Interactive generation runs in the dedicated planning Lambda. Phase 4e adds an
 idempotent Friday invocation of that same application entry point; no scheduler

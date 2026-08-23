@@ -256,15 +256,18 @@ content remains stored with the import.
 - `PATCH /v1/weekly-plans/{weekStart}` applies one versioned `replace-meal`,
   `set-portion`, or `set-pin` action. Replacement accepts a saved
   planning-ready recipe tagged for that meal type. Portion changes select one
-  profile and one of `0.25`, `0.5`, `0.75`, or `1` servings. Replacement and
-  portion changes leave every other slot unchanged and pin the changed meal. A
-  stale version returns `409 PLAN_VERSION_CONFLICT`.
+  profile and one of `0.5`, `0.75`, `1`, `1.5`, or `2` servings.
+  Replacement and portion changes leave every other slot unchanged and pin the
+  changed meal. Previously stored 0.25-serving portions remain readable but
+  cannot be generated or selected. A stale version returns
+  `409 PLAN_VERSION_CONFLICT`.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total
 batch servings to cook; and planned-versus-target kcal, protein, carbohydrate,
-and fat for every profile. Each slot also states whether it is pinned. No person
-receives more than one recipe serving.
+and fat for every profile. Each slot also states whether it is pinned.
+Automatic generation gives no person more than one recipe serving; explicit
+human overrides may use 1.5 or 2 servings.
 The calorie target excludes the household snack reserve; protein,
 carbohydrate, and fat show the full daily targets. A day is in range when
 calories are within 10% of the non-snack target, protein reaches at least 90%,

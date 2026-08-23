@@ -751,10 +751,17 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     'Chris portion for dinner recipe on Monday',
   );
   await expect(chrisPortion).toHaveValue('1');
-  await chrisPortion.selectOption('0.5');
-  await expect(chrisPortion).toHaveValue('0.5');
+  await expect(chrisPortion.locator('option')).toHaveText([
+    '0.5 servings',
+    '0.75 servings',
+    '1 serving',
+    '1.5 servings',
+    '2 servings',
+  ]);
+  await chrisPortion.selectOption('1.5');
+  await expect(chrisPortion).toHaveValue('1.5');
   await expect(
-    mondayDinner.getByText('Cook 1.25 servings total'),
+    mondayDinner.getByText('Cook 2.25 servings total'),
   ).toBeVisible();
   await expect(
     mondayDinner.getByRole('button', {
@@ -784,7 +791,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     expect.objectContaining({
       action: 'set-portion',
       personId: householdSession.people[0].id,
-      servings: 0.5,
+      servings: 1.5,
       version: 1,
     }),
     expect.objectContaining({ action: 'set-pin', pinned: false, version: 2 }),

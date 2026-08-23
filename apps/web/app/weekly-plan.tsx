@@ -32,7 +32,7 @@ interface SelectedSlot {
   readonly mealType: MealType;
 }
 
-const portionOptions = [0.25, 0.5, 0.75, 1] as const;
+const portionOptions = [0.5, 0.75, 1, 1.5, 2] as const;
 
 export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
   const weekStart = nextMonday();
@@ -339,8 +339,17 @@ function Plan({
                                       Number(event.currentTarget.value),
                                     )
                                   }
-                                  value={portion.servings}
+                                  value={
+                                    portion.servings === 0.25
+                                      ? ''
+                                      : portion.servings
+                                  }
                                 >
+                                  {portion.servings === 0.25 ? (
+                                    <option disabled value="">
+                                      Choose a new portion
+                                    </option>
+                                  ) : null}
                                   {portionOptions.map((servings) => (
                                     <option key={servings} value={servings}>
                                       {formatServings(servings)}

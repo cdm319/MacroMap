@@ -15,7 +15,9 @@ const variationTargets: Record<
   lunch: { minimumDistinct: 4, maximumUses: 2 },
   dinner: { minimumDistinct: 5, maximumUses: 2 },
 };
-const servingOptions = [0.25, 0.5, 0.75, 1];
+const plannerServingOptions = [0.5, 0.75, 1];
+const manualServingOptions = [...plannerServingOptions, 1.5, 2];
+const storedServingOptions = [0.25, ...manualServingOptions];
 const beamWidth = 80;
 const slotsPerWeek = daysPerWeek * mealTypes.length;
 
@@ -271,8 +273,8 @@ export function setWeeklyPlanMealPortion(
     readonly servings: number;
   },
 ): GeneratedWeeklyPlan {
-  if (!servingOptions.includes(change.servings)) {
-    throw new RangeError('Choose a portion between 0.25 and one serving.');
+  if (!manualServingOptions.includes(change.servings)) {
+    throw new RangeError('Choose a valid portion between 0.5 and 2 servings.');
   }
   if (!input.people.some(({ id }) => id === change.personId)) {
     throw new RangeError('Choose a profile in this weekly draft.');
@@ -577,7 +579,9 @@ function validateFixedMeal(
   const validPeople =
     portions.size === people.length &&
     people.every(({ id }) => portions.has(id)) &&
-    meal.portions.every(({ servings }) => servingOptions.includes(servings));
+    meal.portions.every(({ servings }) =>
+      storedServingOptions.includes(servings),
+    );
   const batchServings = meal.portions.reduce(
     (total, portion) => total + portion.servings,
     0,
@@ -659,7 +663,7 @@ function chooseServingSize(
   dailyTarget: RecipeNutrition,
   mealShare: number,
 ): number {
-  return [...servingOptions].sort((left, right) => {
+  return [...plannerServingOptions].sort((left, right) => {
     const leftScore = [
       ...portionMacroScore(nutrition, dailyTarget, mealShare, left),
       left,

@@ -16,6 +16,7 @@ import {
   weeklyPlanGenerateRequestSchema,
   weeklyPlanDiagnosticSchema,
   weeklyPlanMutationSchema,
+  weeklyPlanPortionSchema,
   weeklyPlanSchema,
 } from './index.js';
 
@@ -201,6 +202,12 @@ describe('shared API contracts', () => {
   });
 
   it('accepts versioned generation and direct plan changes', () => {
+    expect(
+      weeklyPlanPortionSchema.parse({
+        personId: '00000000-0000-4000-8000-000000000101',
+        servings: 0.25,
+      }),
+    ).toMatchObject({ servings: 0.25 });
     expect(weeklyPlanGenerateRequestSchema.parse({})).toEqual({
       preservePins: true,
     });
@@ -219,11 +226,21 @@ describe('shared API contracts', () => {
         date: '2026-08-24',
         mealType: 'dinner',
         personId: '00000000-0000-4000-8000-000000000101',
-        servings: 0.5,
+        servings: 1.5,
         version: 3,
       }),
-    ).toMatchObject({ action: 'set-portion', servings: 0.5, version: 3 });
-    for (const servings of [0, 0.6, 1.25]) {
+    ).toMatchObject({ action: 'set-portion', servings: 1.5, version: 3 });
+    expect(
+      weeklyPlanMutationSchema.parse({
+        action: 'set-portion',
+        date: '2026-08-24',
+        mealType: 'dinner',
+        personId: '00000000-0000-4000-8000-000000000101',
+        servings: 2,
+        version: 3,
+      }),
+    ).toMatchObject({ action: 'set-portion', servings: 2, version: 3 });
+    for (const servings of [0, 0.25, 0.6, 1.25, 2.25]) {
       expect(() =>
         weeklyPlanMutationSchema.parse({
           action: 'set-portion',

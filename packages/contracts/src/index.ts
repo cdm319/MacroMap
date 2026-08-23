@@ -447,9 +447,11 @@ export const weeklyPlanDiagnosticSchema = z
 
 const weeklyPlanServingSchema = z
   .number()
-  .min(0.25)
-  .max(1)
-  .refine((value) => Number.isInteger(value * 4));
+  .refine((value) => [0.25, 0.5, 0.75, 1, 1.5, 2].includes(value));
+
+const weeklyPlanMutationServingSchema = z
+  .number()
+  .refine((value) => [0.5, 0.75, 1, 1.5, 2].includes(value));
 
 export const weeklyPlanPortionSchema = z
   .object({
@@ -535,7 +537,7 @@ export const weeklyPlanMutationSchema = z.discriminatedUnion('action', [
       ...weeklyPlanMutationBase,
       action: z.literal('set-portion'),
       personId: opaqueIdSchema,
-      servings: weeklyPlanServingSchema,
+      servings: weeklyPlanMutationServingSchema,
     })
     .strict(),
 ]);

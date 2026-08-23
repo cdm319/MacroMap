@@ -1,6 +1,6 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 4c complete
+Status: Approved; Phase 4d complete
 Last reviewed: 2026-08-23
 
 ## Purpose and authority
@@ -272,9 +272,10 @@ step.
 
 Phase 4c implements only `weekly_plan`. The whole draft is a small, bounded
 aggregate (seven days and 21 slots), so one validated JSONB document keeps reads
-and replacements simple without premature child tables. Phase 4d can calculate
-the provisional grocery list from its recipe identifiers and portions. Phase
-4e adds immutable recipe snapshots for exact approved-plan reconciliation.
+and replacements simple without premature child tables. Phase 4d calculates
+the provisional grocery list from the current recipe ingredients and planned
+batch portions without storing another mutable copy. Phase 4e adds immutable
+recipe snapshots for exact approved-plan reconciliation.
 
 Historical status is derived from the plan's week rather than a background
 status-changing job. Past meal slots are immutable based on the current
@@ -312,6 +313,14 @@ Only compatible dimensions and confidently equivalent ingredients are merged
 in the grocery list. Ambiguous count-to-weight conversions remain separate and
 are shown for review. Display rounding never changes the precise quantity used
 for nutrition or grocery calculations.
+
+The provisional list scales each ingredient by planned batch servings divided
+by the recipe yield. Standard mass units are normalised to grams and standard
+volume units to millilitres. High-confidence stored nutrition identities allow
+equivalent ingredient names to merge; otherwise names must match after simple
+case and whitespace normalisation. Different dimensions remain separate and
+receive a review marker. Results are sorted deterministically and are rebuilt
+from the current plan version after each draft change.
 
 ## Planning engine
 

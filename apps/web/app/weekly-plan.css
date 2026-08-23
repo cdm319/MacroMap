@@ -91,6 +91,81 @@
   color: var(--color-primary);
 }
 
+.grocery-list {
+  margin-bottom: 1.5rem;
+  padding: 1.4rem 1.6rem;
+  border: 1px solid rgb(35 67 50 / 14%);
+  border-radius: 1rem;
+  background: var(--color-surface);
+}
+
+.grocery-list > header {
+  display: flex;
+  gap: 1rem;
+  align-items: end;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.grocery-list h2,
+.grocery-list p {
+  margin: 0;
+}
+
+.grocery-list h2 {
+  margin-top: 0.15rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.8rem;
+  font-weight: 500;
+}
+
+.grocery-list > header > p,
+.grocery-list-empty,
+.grocery-list-error p {
+  color: var(--color-muted);
+}
+
+.grocery-list ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grocery-list li {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid rgb(35 67 50 / 9%);
+}
+
+.grocery-list li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.grocery-list li strong {
+  flex: none;
+  font-size: 0.86rem;
+}
+
+.grocery-list li small {
+  display: block;
+  margin-top: 0.15rem;
+  color: #765817;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.grocery-list-error .secondary-button {
+  margin-top: 0.75rem;
+}
+
 .weekly-timetable {
   display: grid;
   gap: 1.25rem;
@@ -444,6 +519,10 @@
 }
 
 @media (max-width: 64rem) {
+  .grocery-list ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .plan-day {
     grid-template-columns: 1fr;
   }
@@ -465,6 +544,10 @@
 }
 
 @media (max-width: 44rem) {
+  .grocery-list ul {
+    grid-template-columns: 1fr;
+  }
+
   .weekly-plan-heading {
     display: grid;
     align-items: start;

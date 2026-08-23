@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 4c complete
+Status: Approved implementation sequence; Phase 4d complete
 Last reviewed: 2026-08-23
 
 ## Delivery principles
@@ -34,7 +34,12 @@ Current progress:
   and pinned, and regeneration plans every unpinned slot around the fixed
   meals. Generation uses a dedicated bounded planning Lambda and is covered at
   a 500-recipe library size.
-- Phases 4d-4e, the remaining Phase 5 work, and Phase 6 have not started.
+- Phase 4d is complete. The current draft produces an authenticated provisional
+  grocery list that scales exact recipe quantities by planned batch size,
+  consolidates compatible units and high-confidence ingredient identities, and
+  updates after every plan change. Ambiguous units remain separate and visible
+  for human review.
+- Phase 4e, the remaining Phase 5 work, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
 
@@ -151,7 +156,9 @@ Deliverables:
   replacement and portion adjustment; pinned-aware regeneration; and isolated
   planner compute sized for a 500-recipe library.
 - **4d — Grocery generation:** a provisional grocery list generated from the
-  current plan, with compatible-unit and canonical-ingredient consolidation.
+  current plan, with exact portion scaling, compatible-unit and
+  canonical-ingredient consolidation, deterministic ordering, and visible
+  review markers where quantities cannot be safely combined.
 - **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic
   tie-breaking, exact grocery reconciliation to snapshots, and idempotent
   Friday 17:00 `Europe/London` draft generation.
@@ -190,6 +197,8 @@ Exit criteria:
 Deliverables:
 
 - accessibility and mobile interaction review;
+- browser-native routing and history navigation so back, forward, and swipe
+  gestures do not re-enter authentication or produce an auth error;
 - cold-start, timeout, retry, and failure-state testing;
 - production backup/restore runbook;
 - cost-tag, budget, log-retention, concurrency, and auto-pause verification;

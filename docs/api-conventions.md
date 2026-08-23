@@ -1,6 +1,6 @@
 # API conventions
 
-Status: Phase 4c complete
+Status: Phase 4d complete
 Last reviewed: 2026-08-23
 
 ## Phase 1 session endpoint
@@ -261,6 +261,12 @@ content remains stored with the import.
   changed meal. Previously stored 0.25-serving portions remain readable but
   cannot be generated or selected. A stale version returns
   `409 PLAN_VERSION_CONFLICT`.
+- `GET /v1/weekly-plans/{weekStart}/grocery-list` derives the provisional list
+  from that exact draft version. It scales stored ingredient quantities by each
+  meal's planned batch servings, merges compatible units and high-confidence
+  canonical matches, and marks incompatible quantities for review. The
+  response includes `planVersion`; missing recipe data fails explicitly rather
+  than silently dropping ingredients.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total
@@ -295,5 +301,6 @@ before small differences in exact calorie or protein proximity.
 Only active, unarchived, planning-ready saved recipes are candidates. The
 planner uses the previous 14 days of stored dinners as a penalty and never
 calls AI. Generation changes only the selected week's current draft. Approval,
-conversational revision, grocery generation, automatic Friday scheduling, and
-immutable meal snapshots are not part of these endpoints yet.
+conversational revision, automatic Friday scheduling, and immutable meal
+snapshots are not part of these endpoints yet. Persistent grocery edits and
+checked state begin only after approval in Phase 5.

@@ -3,6 +3,7 @@ import type {
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
 import {
+  groceryListSchema,
   weeklyPlanGenerateRequestSchema,
   weeklyPlanMutationSchema,
   weeklyPlanSchema,
@@ -14,6 +15,7 @@ import {
   type WeeklyPlanRepository,
 } from '@macromap/database';
 import {
+  generateGroceryItems,
   generateWeeklyPlan,
   replaceWeeklyPlanMeal,
   setWeeklyPlanMealPinned,
@@ -42,6 +44,9 @@ export async function handleWeeklyPlanRequest(
   if (event.routeKey === 'GET /v1/weekly-plans/{weekStart}') {
     return getPlan(repository, subject, weekStart, requestId);
   }
+  if (event.routeKey === 'GET /v1/weekly-plans/{weekStart}/grocery-list') {
+    return getGroceryList(repository, subject, weekStart, requestId);
+  }
   if (event.routeKey === 'PATCH /v1/weekly-plans/{weekStart}') {
     return mutatePlan(repository, event, subject, weekStart, requestId);
   }
@@ -49,6 +54,62 @@ export async function handleWeeklyPlanRequest(
     return generatePlan(repository, event, subject, weekStart, requestId);
   }
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
+}
+
+async function getGroceryList(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  weekStart: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const plan = await repository.find(subject, weekStart);
+    if (plan === undefined) {
+      return errorResponse(
+        404,
+        'PLAN_NOT_FOUND',
+        'No draft has been generated for this week yet.',
+        requestId,
+      );
+    }
+    const recipeIds = [
+      ...new Set(
+        plan.days.flatMap(({ slots }) =>
+          slots.flatMap(({ meal }) => (meal === null ? [] : [meal.recipeId])),
+        ),
+      ),
+    ];
+    const recipes = await repository.loadGroceryRecipes(subject, recipeIds);
+    const result = groceryListSchema.safeParse({
+      items: generateGroceryItems(plan, recipes),
+      planVersion: plan.version,
+      weekStart,
+    });
+    if (result.success) return jsonResponse(200, result.data);
+
+    console.error(JSON.stringify({ event: 'invalid_grocery_list', requestId }));
+    return errorResponse(
+      500,
+      'INTERNAL_ERROR',
+      'MacroMap could not build this grocery list.',
+      requestId,
+    );
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return errorResponse(
+        422,
+        'GROCERY_LIST_INCOMPLETE',
+        error.message,
+        requestId,
+      );
+    }
+    return databaseErrorResponse(
+      error,
+      'grocery_list_load_failed',
+      requestId,
+      'MacroMap could not build this grocery list.',
+    );
+  }
 }
 
 async function getPlan(

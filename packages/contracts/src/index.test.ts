@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   apiErrorSchema,
+  groceryListSchema,
   householdSettingsSchema,
   recipeInputSchema,
   recipeImportPreviewRequestSchema,
@@ -550,5 +551,34 @@ describe('shared API contracts', () => {
         weeklyPlanDiagnosticSchema.parse({ code, message: 'Shortfall.' }),
       ).toEqual({ code, message: 'Shortfall.' });
     }
+  });
+
+  it('accepts a provisional grocery list tied to one plan version', () => {
+    const list = {
+      items: [
+        {
+          name: 'chicken breast',
+          quantity: 700,
+          reviewRequired: false,
+          unit: 'g',
+        },
+        {
+          name: 'garlic',
+          quantity: 3,
+          reviewRequired: true,
+          unit: 'clove',
+        },
+      ],
+      planVersion: 4,
+      weekStart: '2026-08-24',
+    };
+
+    expect(groceryListSchema.parse(list)).toEqual(list);
+    expect(() =>
+      groceryListSchema.parse({
+        ...list,
+        items: [{ ...list.items[0], quantity: 0 }],
+      }),
+    ).toThrow();
   });
 });

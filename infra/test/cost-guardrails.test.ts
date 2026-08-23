@@ -79,6 +79,7 @@ describe('approved infrastructure foundation', () => {
       'POST /v1/recipes/{recipeId}/photos',
       'PUT /v1/recipes/{recipeId}/photos/{uploadId}',
       'DELETE /v1/recipes/{recipeId}/photos',
+      'GET /v1/weekly-plans',
       'GET /v1/weekly-plans/{weekStart}',
       'GET /v1/weekly-plans/{weekStart}/grocery-list',
       'PATCH /v1/weekly-plans/{weekStart}/grocery-list',

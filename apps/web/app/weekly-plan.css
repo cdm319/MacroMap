@@ -32,6 +32,31 @@
   align-items: center;
 }
 
+.plan-heading-tools {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: end;
+}
+
+.plan-week-picker {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.plan-week-picker select {
+  min-width: 14rem;
+  padding: 0.55rem 2rem 0.55rem 0.7rem;
+  border: 1px solid rgb(35 67 50 / 18%);
+  border-radius: 0.55rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
 .weekly-plan-heading .primary-button,
 .weekly-plan-heading .secondary-button {
   flex: none;
@@ -656,6 +681,10 @@
   .weekly-plan-heading {
     display: grid;
     align-items: start;
+  }
+
+  .plan-heading-tools {
+    justify-items: start;
   }
 
   .plan-heading-actions {

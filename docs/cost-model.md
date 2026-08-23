@@ -103,6 +103,12 @@ database; there is no new compute, schedule, provider, or always-on resource.
 The cost classification is `none` beyond negligible storage within the existing
 database envelope.
 
+Phase 5b adds one authenticated route to the existing API Lambda and reuses the
+same weekly-plan and grocery-list rows. Active-week reconciliation runs only on
+an explicit edit, and history adds one small indexed database read. It adds no
+resource, schema, provider, schedule, or standing compute, so its cost
+classification is `none`.
+
 The matching OpenAI project budget must be configured before live AI is
 enabled. The application ceiling blocks further optional AI calls for the
 month; it must never be silently raised.

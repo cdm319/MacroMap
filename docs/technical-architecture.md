@@ -1,6 +1,6 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 5a implemented
+Status: Approved; Phase 5b implemented
 Last reviewed: 2026-08-23
 
 ## Purpose and authority
@@ -282,9 +282,12 @@ snapshots and active grocery list atomically at approval. Keeping each bounded
 aggregate in JSONB avoids child tables while preserving independent optimistic
 concurrency for the shopping workflow.
 
-Draft pins are review controls and are removed at approval. Phase 5a keeps the
-approved timetable read-only; Phase 5b will allow only safe today/future edits,
-reconcile groceries from the stored snapshots, and retain earlier plan states.
+Draft pins are review controls and are removed at approval. Approved plans use
+their stored snapshots as the source of truth. A today/future portion change
+recalculates macros and groceries from those snapshots; an explicit recipe
+replacement refreshes only the affected snapshot. The plan, snapshots, and
+active grocery requirements are saved in one transaction. Grocery additions,
+overrides, removal tombstones, and checked state survive reconciliation.
 
 Historical status is derived from the plan's week rather than a background
 status-changing job. Past meal slots are immutable based on the current
@@ -418,6 +421,7 @@ surface is:
 - `/v1/session`, `/v1/household-settings`, and `/v1/people`
 - `/v1/recipes`, `/v1/recipes/meal-types`, and `/v1/recipes/{recipeId}`
 - `/v1/recipe-imports/preview` and `/v1/recipe-imports/{importId}/save`
+- `/v1/weekly-plans`
 - `/v1/weekly-plans/{weekStart}`
 - `/v1/weekly-plans/{weekStart}/generate`
 - `/v1/weekly-plans/{weekStart}/revise`

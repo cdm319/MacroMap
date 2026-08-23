@@ -288,6 +288,157 @@ describe('Data API weekly plan repository', () => {
     });
   });
 
+  it('loads an active week with snapshots, groceries, and profile names', async () => {
+    const plan = weeklyPlan();
+    const approvedAt = new Date('2026-08-23T12:00:00.000Z');
+    const updatedAt = new Date('2026-08-23T13:00:00.000Z');
+    mocks.drizzle.mockReturnValue({
+      select: vi
+        .fn()
+        .mockReturnValueOnce({
+          from: vi.fn(() => ({
+            innerJoin: vi.fn(() => ({
+              innerJoin: vi.fn(() => ({
+                where: vi.fn().mockResolvedValue([
+                  {
+                    approvedAt,
+                    draft: plan,
+                    groceryItems: [],
+                    groceryVersion: 4,
+                    householdId: '00000000-0000-4000-8000-000000000001',
+                    id: '00000000-0000-4000-8000-000000000401',
+                    mealSnapshots: [],
+                    planVersion: 3,
+                    updatedAt,
+                    weekStart: '2026-08-24',
+                  },
+                ]),
+              })),
+            })),
+          })),
+        })
+        .mockReturnValueOnce({
+          from: vi.fn(() => ({
+            where: vi.fn(() => ({
+              orderBy: vi.fn().mockResolvedValue([
+                {
+                  displayName: 'Chris',
+                  id: '00000000-0000-4000-8000-000000000101',
+                },
+              ]),
+            })),
+          })),
+        }),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(
+      repository.findActiveWeek('subject-1', '2026-08-24'),
+    ).resolves.toMatchObject({
+      groceryList: { version: 4 },
+      people: [{ displayName: 'Chris' }],
+      plan: { approvedAt: approvedAt.toISOString(), version: 3 },
+      snapshots: [],
+    });
+  });
+
+  it('lists approved weeks newest first', async () => {
+    mocks.drizzle.mockReturnValue({
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          innerJoin: vi.fn(() => ({
+            where: vi.fn(() => ({
+              orderBy: vi.fn().mockResolvedValue([
+                {
+                  approvedAt: new Date('2026-08-23T12:00:00.000Z'),
+                  weekStart: '2026-08-24',
+                },
+              ]),
+            })),
+          })),
+        })),
+      })),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(repository.listApproved('subject-1')).resolves.toEqual([
+      {
+        approvedAt: '2026-08-23T12:00:00.000Z',
+        weekStart: '2026-08-24',
+      },
+    ]);
+  });
+
+  it('updates an approved plan and grocery list atomically', async () => {
+    const planId = '00000000-0000-4000-8000-000000000401';
+    const approvedAt = new Date('2026-08-23T12:00:00.000Z');
+    const savePlan = vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ id: planId }]),
+    }));
+    const saveList = vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ weeklyPlanId: planId }]),
+    }));
+    const transaction = {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          innerJoin: vi.fn(() => ({
+            innerJoin: vi.fn(() => ({
+              where: vi.fn().mockResolvedValue([
+                {
+                  approvedAt,
+                  groceryVersion: 5,
+                  id: planId,
+                  planVersion: 3,
+                },
+              ]),
+            })),
+          })),
+        })),
+      })),
+      update: vi
+        .fn()
+        .mockReturnValueOnce({ set: vi.fn(() => ({ where: savePlan })) })
+        .mockReturnValueOnce({ set: vi.fn(() => ({ where: saveList })) }),
+    };
+    mocks.drizzle.mockReturnValue({
+      transaction: vi.fn(async (work: (value: typeof transaction) => unknown) =>
+        work(transaction),
+      ),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    await expect(
+      repository.saveActiveWeek('subject-1', weeklyPlan(), [], [], 3, 5),
+    ).resolves.toMatchObject({
+      approvedAt: approvedAt.toISOString(),
+      status: 'approved',
+      version: 4,
+    });
+    expect(savePlan).toHaveBeenCalledOnce();
+    expect(saveList).toHaveBeenCalledOnce();
+  });
+
   it('rejects a stale draft version before writing', async () => {
     const selectResults: unknown[][] = [
       [{ householdId: '00000000-0000-4000-8000-000000000001' }],

@@ -80,11 +80,14 @@ function createRepository(
       approve: vi.fn().mockResolvedValue(undefined),
       find: vi.fn().mockResolvedValue(undefined),
       findActiveGroceryList: vi.fn().mockResolvedValue(undefined),
+      findActiveWeek: vi.fn().mockResolvedValue(undefined),
+      listApproved: vi.fn().mockResolvedValue([]),
       listPlanningSubjects: vi.fn().mockResolvedValue([]),
       loadContext: vi.fn().mockResolvedValue(undefined),
       loadGroceryRecipes: vi.fn().mockResolvedValue([]),
       loadSnapshotRecipes: vi.fn().mockResolvedValue([]),
       replace: vi.fn().mockResolvedValue(undefined),
+      saveActiveWeek: vi.fn().mockResolvedValue(undefined),
       saveGroceryList: vi.fn().mockResolvedValue(undefined),
       ...planOverrides,
     },
@@ -207,6 +210,25 @@ function storedWeeklyPlan(recipeId = '00000000-0000-4000-8000-000000000201') {
     version: 1,
     weekStart: '2026-08-24',
   };
+}
+
+function approvedWeeklyPlan() {
+  return {
+    ...storedWeeklyPlan(),
+    approvedAt: '2026-08-23T12:00:00.000Z',
+    status: 'approved' as const,
+    version: 2,
+  };
+}
+
+function planSnapshots(plan: ReturnType<typeof approvedWeeklyPlan>) {
+  return plan.days.flatMap((day) =>
+    day.slots.map((slot) => ({
+      date: day.date,
+      mealType: slot.mealType,
+      recipe: recipeSnapshot(),
+    })),
+  );
 }
 
 function recipeSnapshot(): RecipeSnapshot {
@@ -1073,6 +1095,177 @@ describe('authenticated household API', () => {
 
     expect(response.statusCode).toBe(409);
     expect(repository.plans.replace).not.toHaveBeenCalled();
+  });
+
+  it('lists approved weekly plans for history', async () => {
+    const listApproved = vi.fn().mockResolvedValue([
+      {
+        approvedAt: '2026-08-23T12:00:00.000Z',
+        weekStart: '2026-08-24',
+      },
+    ]);
+    const repository = createRepository({}, {}, {}, {}, {}, { listApproved });
+
+    const response = await handleRequest(
+      repository,
+      event('GET /v1/weekly-plans', { subject: 'subject-1' }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body ?? '{}')).toEqual({
+      items: [
+        {
+          approvedAt: '2026-08-23T12:00:00.000Z',
+          weekStart: '2026-08-24',
+        },
+      ],
+    });
+  });
+
+  it('updates a current active meal, its snapshot, and groceries atomically', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-24T12:00:00Z'));
+    try {
+      const current = approvedWeeklyPlan();
+      const replacement = {
+        ...recipeSnapshot(),
+        id: '00000000-0000-4000-8000-000000000202',
+        title: 'Replacement lunch',
+      };
+      const saveActiveWeek = vi.fn(async (_subject, plan) => ({
+        ...current,
+        ...plan,
+        generatedAt: '2026-08-24T12:00:00.000Z',
+        version: 3,
+      }));
+      const repository = createRepository(
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          find: vi.fn().mockResolvedValue(current),
+          findActiveWeek: vi.fn().mockResolvedValue({
+            groceryList: {
+              items: [
+                {
+                  checked: true,
+                  generatedKey: '["oat","g"]',
+                  id: '00000000-0000-4000-8000-000000000501',
+                  name: 'oats',
+                  overridden: false,
+                  quantity: 1_000,
+                  removed: false,
+                  reviewRequired: false,
+                  source: 'generated',
+                  unit: 'g',
+                },
+              ],
+              planVersion: 2,
+              version: 4,
+              weekStart: current.weekStart,
+            },
+            people: session.people,
+            plan: current,
+            snapshots: planSnapshots(current),
+          }),
+          loadSnapshotRecipes: vi.fn().mockResolvedValue([replacement]),
+          saveActiveWeek,
+        },
+      );
+
+      const response = await handleRequest(
+        repository,
+        event('PATCH /v1/weekly-plans/{weekStart}', {
+          body: {
+            action: 'replace-meal',
+            date: '2026-08-24',
+            mealType: 'lunch',
+            recipeId: replacement.id,
+            version: 2,
+          },
+          pathParameters: { weekStart: current.weekStart },
+          subject: 'subject-1',
+        }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(saveActiveWeek).toHaveBeenCalledWith(
+        'subject-1',
+        expect.objectContaining({
+          days: expect.arrayContaining([
+            expect.objectContaining({
+              date: '2026-08-24',
+              slots: expect.arrayContaining([
+                expect.objectContaining({
+                  meal: expect.objectContaining({ recipeId: replacement.id }),
+                  mealType: 'lunch',
+                  pinned: false,
+                }),
+              ]),
+            }),
+          ]),
+        }),
+        expect.arrayContaining([
+          expect.objectContaining({
+            date: '2026-08-24',
+            mealType: 'lunch',
+            recipe: expect.objectContaining({ id: replacement.id }),
+          }),
+        ]),
+        expect.arrayContaining([
+          expect.objectContaining({
+            checked: true,
+            id: '00000000-0000-4000-8000-000000000501',
+          }),
+        ]),
+        2,
+        4,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('freezes past active meals', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-25T12:00:00Z'));
+    try {
+      const current = approvedWeeklyPlan();
+      const repository = createRepository(
+        {},
+        {},
+        {},
+        {},
+        {},
+        { find: vi.fn().mockResolvedValue(current) },
+      );
+
+      const response = await handleRequest(
+        repository,
+        event('PATCH /v1/weekly-plans/{weekStart}', {
+          body: {
+            action: 'set-portion',
+            date: '2026-08-24',
+            mealType: 'dinner',
+            personId: session.people[0].id,
+            servings: 1.5,
+            version: 2,
+          },
+          pathParameters: { weekStart: current.weekStart },
+          subject: 'subject-1',
+        }),
+      );
+
+      expect(response.statusCode).toBe(422);
+      expect(JSON.parse(response.body ?? '{}')).toMatchObject({
+        error: { message: 'Past meals cannot be changed.' },
+      });
+      expect(repository.plans.saveActiveWeek).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists recipes for the authenticated subject', async () => {

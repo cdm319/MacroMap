@@ -562,6 +562,19 @@ export const weeklyPlanApprovalSchema = z
   })
   .strict();
 
+export const weeklyPlanHistorySchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          approvedAt: z.string().datetime(),
+          weekStart: localDateSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 const groceryItemSchema = z
   .object({
     name: z.string().trim().min(1),
@@ -705,5 +718,6 @@ export type WeeklyPlanDiagnostic = z.infer<typeof weeklyPlanDiagnosticSchema>;
 export type WeeklyPlanGenerateRequest = z.infer<
   typeof weeklyPlanGenerateRequestSchema
 >;
+export type WeeklyPlanHistory = z.infer<typeof weeklyPlanHistorySchema>;
 export type WeeklyPlanMutation = z.infer<typeof weeklyPlanMutationSchema>;
 export type PlannedMealSnapshot = z.infer<typeof plannedMealSnapshotSchema>;

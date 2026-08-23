@@ -1,6 +1,6 @@
 # API conventions
 
-Status: Phase 5a implemented
+Status: Phase 5b implemented
 Last reviewed: 2026-08-23
 
 ## Phase 1 session endpoint
@@ -247,6 +247,8 @@ content remains stored with the import.
 
 ## Weekly plan endpoints
 
+- `GET /v1/weekly-plans` returns the authenticated household's approved weeks,
+  newest first, for the plan-history selector.
 - `GET /v1/weekly-plans/{weekStart}` returns the authenticated household's
   draft or approved plan for a Monday `YYYY-MM-DD` week start. `approvedAt` is
   null for a draft and an ISO timestamp for an approved plan. It returns
@@ -260,10 +262,14 @@ content remains stored with the import.
   `set-portion`, or `set-pin` action. Replacement accepts a saved
   planning-ready recipe tagged for that meal type. Portion changes select one
   profile and one of `0.5`, `0.75`, `1`, `1.5`, or `2` servings.
-  Replacement and portion changes leave every other slot unchanged and pin the
-  changed meal. Previously stored 0.25-serving portions remain readable but
-  cannot be generated or selected. A stale version returns
-  `409 PLAN_VERSION_CONFLICT`.
+  In a draft, replacement and portion changes leave every other slot unchanged
+  and pin the changed meal. In an approved week, pins are unavailable and past
+  dates are immutable; today's and future changes refresh only the affected
+  snapshot, recalculate daily macros, and reconcile active grocery requirements
+  in the same transaction. Existing grocery additions, overrides, removals, and
+  checked state are retained. Previously stored 0.25-serving portions remain
+  readable but cannot be generated or selected. A stale plan or grocery-list
+  version returns `409` without a partial update.
 - `POST /v1/weekly-plans/{weekStart}/approve` accepts the current plan
   `version`. It snapshots the complete recipe behind every occupied slot,
   removes draft-only pins, derives the active grocery list from those snapshots,
@@ -318,5 +324,6 @@ planner uses the previous 14 days of stored dinners as a penalty and never
 calls AI. Generation changes only the selected week's current draft. A trusted
 Friday schedule invokes the same deterministic application path and creates
 the next week's draft only when one does not already exist. Phase 5a implements
-approval, immutable meal snapshots, and persistent grocery edits. Approved meal
-changes, history, and conversational revision follow in 5b and 5c.
+approval, immutable meal snapshots, and persistent grocery edits. Phase 5b adds
+approved-plan history and safe current/future edits based on those snapshots.
+Conversational revision follows in 5c.

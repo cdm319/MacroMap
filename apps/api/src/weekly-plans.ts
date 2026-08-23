@@ -8,6 +8,7 @@ import {
   groceryListSchema,
   weeklyPlanApprovalSchema,
   weeklyPlanGenerateRequestSchema,
+  weeklyPlanHistorySchema,
   weeklyPlanMutationSchema,
   weeklyPlanSchema,
   type WeeklyPlanMutation,
@@ -26,7 +27,10 @@ import {
   createMealSnapshots,
   generateGroceryItems,
   generateWeeklyPlan,
+  londonDate,
+  reconcileActiveGroceryItems,
   replaceWeeklyPlanMeal,
+  reviseActiveWeek,
   setWeeklyPlanMealPinned,
   setWeeklyPlanMealPortion,
   unpinPlan,
@@ -78,6 +82,9 @@ export async function handleWeeklyPlanRequest(
   subject: string,
   requestId: string,
 ): Promise<APIGatewayProxyStructuredResultV2> {
+  if (event.routeKey === 'GET /v1/weekly-plans') {
+    return getPlanHistory(repository, subject, requestId);
+  }
   const weekStart = event.pathParameters?.weekStart;
   if (!isMonday(weekStart)) {
     return errorResponse(
@@ -107,6 +114,27 @@ export async function handleWeeklyPlanRequest(
     return approvePlan(repository, event, subject, weekStart, requestId);
   }
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
+}
+
+async function getPlanHistory(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  try {
+    const history = weeklyPlanHistorySchema.safeParse({
+      items: await repository.listApproved(subject),
+    });
+    if (history.success) return jsonResponse(200, history.data);
+    throw new Error('Persisted weekly plan history is invalid.');
+  } catch (error) {
+    return databaseErrorResponse(
+      error,
+      'weekly_plan_history_load_failed',
+      requestId,
+      'MacroMap could not load your plan history.',
+    );
+  }
 }
 
 async function getGroceryList(
@@ -426,22 +454,19 @@ async function mutatePlan(
         requestId,
       );
     }
-    assertDraftVersion(current, request.data.version);
-    const plan =
-      request.data.action === 'set-pin'
-        ? setWeeklyPlanMealPinned(current, request.data)
-        : await applyMealChange(
+    if (current.version !== request.data.version) {
+      throw new WeeklyPlanVersionConflictError();
+    }
+    const stored =
+      current.status === 'approved'
+        ? await mutateActivePlan(repository, subject, current, request.data)
+        : await mutateDraftPlan(
             repository,
             subject,
             weekStart,
             current,
             request.data,
           );
-    const stored = await repository.replace(
-      subject,
-      plan,
-      request.data.version,
-    );
     return stored === undefined
       ? errorResponse(
           403,
@@ -456,6 +481,14 @@ async function mutatePlan(
     }
     if (error instanceof WeeklyPlanApprovedError) {
       return planAlreadyApproved(requestId);
+    }
+    if (error instanceof GroceryListVersionConflictError) {
+      return errorResponse(
+        409,
+        'GROCERY_LIST_VERSION_CONFLICT',
+        error.message,
+        requestId,
+      );
     }
     if (error instanceof RangeError) {
       return errorResponse(
@@ -472,6 +505,66 @@ async function mutatePlan(
       'MacroMap could not update this weekly plan.',
     );
   }
+}
+
+async function mutateDraftPlan(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  weekStart: string,
+  current: GeneratedWeeklyPlan,
+  request: WeeklyPlanMutation,
+): Promise<StoredWeeklyPlan | undefined> {
+  const plan =
+    request.action === 'set-pin'
+      ? setWeeklyPlanMealPinned(current, request)
+      : await applyMealChange(repository, subject, weekStart, current, request);
+  return repository.replace(subject, plan, request.version);
+}
+
+async function mutateActivePlan(
+  repository: WeeklyPlanRepository,
+  subject: string,
+  current: StoredWeeklyPlan,
+  request: WeeklyPlanMutation,
+): Promise<StoredWeeklyPlan | undefined> {
+  if (request.action === 'set-pin') {
+    throw new RangeError('Pins apply only while reviewing a draft.');
+  }
+  if (request.date < londonDate()) {
+    throw new RangeError('Past meals cannot be changed.');
+  }
+  const active = await repository.findActiveWeek(subject, current.weekStart);
+  if (active === undefined) return undefined;
+  if (active.plan.version !== request.version) {
+    throw new WeeklyPlanVersionConflictError();
+  }
+  const replacement =
+    request.action === 'replace-meal'
+      ? ((
+          await repository.loadSnapshotRecipes(subject, [request.recipeId])
+        )[0] ?? null)
+      : null;
+  const revised = reviseActiveWeek(
+    active.plan,
+    active.snapshots,
+    request,
+    replacement,
+    active.people,
+  );
+  const groceryItems = reconcileActiveGroceryItems(
+    revised.plan,
+    revised.snapshots,
+    active.groceryList.items,
+    randomUUID,
+  );
+  return repository.saveActiveWeek(
+    subject,
+    revised.plan,
+    revised.snapshots,
+    groceryItems,
+    request.version,
+    active.groceryList.version,
+  );
 }
 
 async function applyMealChange(
@@ -559,7 +652,7 @@ function versionConflict(requestId: string): APIGatewayProxyStructuredResultV2 {
   return errorResponse(
     409,
     'PLAN_VERSION_CONFLICT',
-    'This draft changed in another browser. Refresh it and try again.',
+    'This plan changed in another browser. Refresh it and try again.',
     requestId,
   );
 }

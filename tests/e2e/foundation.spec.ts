@@ -582,6 +582,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   const weekStart = upcomingMonday();
   const recipeId = '00000000-0000-4000-8000-000000000201';
   const plan = {
+    approvedAt: null as string | null,
     days: Array.from({ length: 7 }, (_, day) => ({
       date: addLocalDays(weekStart, day),
       macros: householdSession.people.map((person) => ({
@@ -629,6 +630,9 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     weekStart,
   };
   let generated = false;
+  let approved = false;
+  let groceryChecked = false;
+  let groceryVersion = 1;
   const changes: unknown[] = [];
   await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}`,
@@ -703,29 +707,74 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
     },
   );
   await page.route(
+    `https://api.example.test/v1/weekly-plans/${weekStart}/approve`,
+    (route) => {
+      expect(route.request().postDataJSON()).toEqual({ version: plan.version });
+      approved = true;
+      plan.approvedAt = '2026-08-23T12:00:00.000Z';
+      plan.status = 'approved';
+      plan.version += 1;
+      return route.fulfill({ contentType: 'application/json', json: plan });
+    },
+  );
+  await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}/grocery-list`,
-    (route) =>
-      route.fulfill({
+    (route) => {
+      if (route.request().method() === 'PATCH') {
+        const change = route.request().postDataJSON() as {
+          action: string;
+          checked: boolean;
+          version: number;
+        };
+        expect(change).toMatchObject({
+          action: 'set-checked',
+          checked: true,
+          version: groceryVersion,
+        });
+        groceryChecked = true;
+        groceryVersion += 1;
+      }
+      return route.fulfill({
         contentType: 'application/json',
-        json: {
-          items: [
-            {
-              name: 'rolled oats',
-              quantity: plan.version === 1 ? 700 : 900,
-              reviewRequired: false,
-              unit: 'g',
+        json: approved
+          ? {
+              items: [
+                {
+                  checked: groceryChecked,
+                  id: '00000000-0000-4000-8000-000000000501',
+                  name: 'rolled oats',
+                  quantity: 900,
+                  reviewRequired: false,
+                  source: 'generated',
+                  unit: 'g',
+                },
+              ],
+              kind: 'active',
+              planVersion: plan.version,
+              version: groceryVersion,
+              weekStart,
+            }
+          : {
+              items: [
+                {
+                  name: 'rolled oats',
+                  quantity: plan.version === 1 ? 700 : 900,
+                  reviewRequired: false,
+                  unit: 'g',
+                },
+                {
+                  name: 'garlic',
+                  quantity: 2,
+                  reviewRequired: true,
+                  unit: 'clove',
+                },
+              ],
+              kind: 'provisional',
+              planVersion: plan.version,
+              weekStart,
             },
-            {
-              name: 'garlic',
-              quantity: 2,
-              reviewRequired: true,
-              unit: 'clove',
-            },
-          ],
-          planVersion: plan.version,
-          weekStart,
-        },
-      }),
+      });
+    },
   );
 
   await page.goto('/');
@@ -852,6 +901,17 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   expect(lunch.y).toBeGreaterThanOrEqual(breakfast.y + breakfast.height - 1);
   expect(dinner.y).toBeGreaterThanOrEqual(lunch.y + lunch.height - 1);
   expect(narrowMacros.y).toBeGreaterThanOrEqual(dinner.y + dinner.height - 1);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Approve plan' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Regenerate alternatives' }),
+  ).toHaveCount(0);
+  await expect(mondayDinner.getByRole('combobox').first()).toBeDisabled();
+  const oats = page.getByRole('checkbox', { name: 'rolled oats' });
+  await oats.click();
+  await expect(oats).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Add item' })).toBeVisible();
 });
 
 test('saves targets through the authenticated API', async ({ page }) => {

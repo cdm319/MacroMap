@@ -234,10 +234,70 @@ describe('Data API weekly plan repository', () => {
     expect(transaction.insert).not.toHaveBeenCalled();
   });
 
+  it('approves the draft and creates its active grocery list atomically', async () => {
+    const planId = '00000000-0000-4000-8000-000000000401';
+    const selectResults: unknown[][] = [
+      [{ householdId: '00000000-0000-4000-8000-000000000001' }],
+      [{ id: planId, status: 'draft', version: 3 }],
+    ];
+    const insertGrocery = vi.fn();
+    const savePlan = vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ id: planId }]),
+    }));
+    const transaction = {
+      insert: vi.fn(() => ({ values: insertGrocery })),
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(async () => selectResults.shift()),
+        })),
+      })),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: savePlan })) })),
+    };
+    mocks.drizzle.mockReturnValue({
+      transaction: vi.fn(async (work: (value: typeof transaction) => unknown) =>
+        work(transaction),
+      ),
+    });
+    const repository = createDataApiWeeklyPlanRepository(
+      {
+        databaseName: 'macromap',
+        resourceArn: 'resource-arn',
+        secretArn: 'secret-arn',
+      },
+      {} as RDSDataClient,
+    );
+
+    const stored = await repository.approve(
+      'subject-1',
+      weeklyPlan(),
+      [],
+      [],
+      3,
+    );
+
+    expect(stored).toMatchObject({
+      approvedAt: expect.any(String),
+      id: planId,
+      status: 'approved',
+      version: 4,
+    });
+    expect(savePlan).toHaveBeenCalledOnce();
+    expect(insertGrocery).toHaveBeenCalledWith({
+      items: [],
+      weeklyPlanId: planId,
+    });
+  });
+
   it('rejects a stale draft version before writing', async () => {
     const selectResults: unknown[][] = [
       [{ householdId: '00000000-0000-4000-8000-000000000001' }],
-      [{ id: '00000000-0000-4000-8000-000000000401', version: 3 }],
+      [
+        {
+          id: '00000000-0000-4000-8000-000000000401',
+          status: 'draft',
+          version: 3,
+        },
+      ],
     ];
     const transaction = {
       insert: vi.fn(),

@@ -58,6 +58,6 @@ initial schema SQL remains source-controlled for reference and local integration
 tests, but must never be reapplied to production.
 
 Later additive schema updates live in `packages/database/sql/updates` and are
-applied manually by the owner before merging the code that uses them. Phase 4c
-requires `006-weekly-plans.sql`; it adds one draft-plan table without changing
-existing recipe data.
+applied manually by the owner before merging the code that uses them. Phase 5a
+uses `007-active-week.sql`; the owner applied it to production on 23 August 2026. It adds nullable approval snapshot fields and one active grocery-list
+table without transforming existing data, and must not be reapplied.

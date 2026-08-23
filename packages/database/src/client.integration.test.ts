@@ -21,6 +21,7 @@ if (databaseUrl === undefined) {
         'updates/004-recipe-imports.sql',
         'updates/005-recipe-nutrition-provenance.sql',
         'updates/006-weekly-plans.sql',
+        'updates/007-active-week.sql',
       ]) {
         const sql = await readFile(
           new URL(`../sql/${filename}`, import.meta.url),
@@ -218,6 +219,45 @@ if (databaseUrl === undefined) {
           portion_count: '2',
           week_start_date: '2026-08-24',
         },
+      ]);
+
+      await client.pool.query(
+        `update weekly_plan
+         set status = 'approved', approved_at = now(), meal_snapshots = '[]'
+         where id = $1`,
+        ['00000000-0000-4000-8000-000000000401'],
+      );
+      await client.pool.query(
+        `insert into grocery_list (weekly_plan_id, items)
+         values ($1, $2)`,
+        [
+          '00000000-0000-4000-8000-000000000401',
+          JSON.stringify([
+            {
+              checked: false,
+              id: '00000000-0000-4000-8000-000000000501',
+              name: 'oats',
+              quantity: 500,
+              unit: 'g',
+            },
+          ]),
+        ],
+      );
+      const active = await client.pool.query<{
+        approved: boolean;
+        item_count: number;
+        version: number;
+      }>(
+        `select wp.approved_at is not null as approved,
+                jsonb_array_length(gl.items)::int as item_count,
+                gl.version
+         from weekly_plan wp
+         inner join grocery_list gl on gl.weekly_plan_id = wp.id
+         where wp.id = $1`,
+        ['00000000-0000-4000-8000-000000000401'],
+      );
+      expect(active.rows).toEqual([
+        { approved: true, item_count: 1, version: 1 },
       ]);
     });
   });

@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 4e complete
+Status: Approved implementation sequence; Phase 5a implemented
 Last reviewed: 2026-08-23
 
 ## Delivery principles
@@ -42,7 +42,14 @@ Current progress:
 - Phase 4e is complete. Planner tie-breaking has an identifier fallback, and a
   single DST-aware Friday schedule creates the next week's draft only when it
   does not already exist. Retries and concurrent creation remain idempotent.
-- Phase 5 and Phase 6 have not started.
+- Phase 5a is implemented in source. Approval records immutable per-slot recipe
+  snapshots, removes draft-only pins, and creates an independently versioned
+  active grocery list. The active list supports additions, edits, removals, and
+  checked state. Approved plans remain read-only until Phase 5b adds safe active
+  revisions and history. The owner applied and verified the additive
+  `007-active-week.sql` production schema update on 23 August 2026; release now
+  awaits review and merge.
+- Phase 5b, Phase 5c, and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
 
@@ -186,6 +193,17 @@ Deliverables:
 - preservation of grocery additions, overrides, deletions, and checked state;
 - past-meal freezing with current/future edits; and
 - approved-plan history.
+
+Delivery slices:
+
+- **5a — Approval and active groceries:** immutable per-slot recipe snapshots,
+  atomic approval, and an independently editable active grocery list. Draft
+  pins end at approval, and active meal changes remain disabled until 5b.
+- **5b — Active-week safety and history:** preserve snapshots and grocery
+  overrides through current/future changes, freeze past meals, and expose plan
+  history.
+- **5c — Conversational revision:** bounded structured AI interpretation,
+  deterministic validation, and the smallest viable plan change.
 
 Exit criteria:
 

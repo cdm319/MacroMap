@@ -30,6 +30,10 @@ export interface GeneratedGroceryItem {
   readonly unit: string;
 }
 
+export function groceryItemKey(name: string, unit: string): string {
+  return `${normaliseIngredientName(name) || normalise(name)}\u0000${normalise(unit)}`;
+}
+
 interface GroceryTotal {
   name: string;
   quantity: number;

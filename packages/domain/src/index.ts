@@ -26,6 +26,7 @@ export function reserveForPlannedMeals(
 }
 
 export * from './schema-org-recipe.js';
+export * from './active-week.js';
 export * from './grocery-list.js';
 export * from './nutrition.js';
 export * from './planner.js';

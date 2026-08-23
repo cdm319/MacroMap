@@ -1,6 +1,6 @@
 # API conventions
 
-Status: Phase 4d complete
+Status: Phase 5a implemented
 Last reviewed: 2026-08-23
 
 ## Phase 1 session endpoint
@@ -248,8 +248,9 @@ content remains stored with the import.
 ## Weekly plan endpoints
 
 - `GET /v1/weekly-plans/{weekStart}` returns the authenticated household's
-  draft for a Monday `YYYY-MM-DD` week start. It returns `404 PLAN_NOT_FOUND`
-  before a draft exists.
+  draft or approved plan for a Monday `YYYY-MM-DD` week start. `approvedAt` is
+  null for a draft and an ISO timestamp for an approved plan. It returns
+  `404 PLAN_NOT_FOUND` before a plan exists.
 - `POST /v1/weekly-plans/{weekStart}/generate` deterministically creates or
   replaces that draft. An existing draft requires its current `version` and
   preserves pins by default; `preservePins: false` starts over. It returns
@@ -263,13 +264,24 @@ content remains stored with the import.
   changed meal. Previously stored 0.25-serving portions remain readable but
   cannot be generated or selected. A stale version returns
   `409 PLAN_VERSION_CONFLICT`.
-- `GET /v1/weekly-plans/{weekStart}/grocery-list` derives the provisional list
-  from that exact draft version. It scales stored ingredient quantities by each
-  meal's planned batch servings, reconciles approved solid measures in grams,
-  retains true liquids in millilitres, merges reliable canonical matches, and
-  marks low-confidence or incompatible quantities for review. The response
-  includes `planVersion`; missing recipe data fails explicitly rather than
-  silently dropping ingredients.
+- `POST /v1/weekly-plans/{weekStart}/approve` accepts the current plan
+  `version`. It snapshots the complete recipe behind every occupied slot,
+  removes draft-only pins, derives the active grocery list from those snapshots,
+  and commits all three changes atomically. A concurrent draft change returns
+  `409 PLAN_VERSION_CONFLICT`; repeat approval returns
+  `409 PLAN_ALREADY_APPROVED`.
+- `GET /v1/weekly-plans/{weekStart}/grocery-list` returns a discriminated
+  response. `kind: provisional` derives items from the exact draft version.
+  `kind: active` returns the independently versioned stored list created from
+  approval snapshots. Both preserve exact batch scaling, solid measures in
+  grams, true liquids in millilitres, reliable canonical consolidation, and
+  visible review flags.
+- `PATCH /v1/weekly-plans/{weekStart}/grocery-list` applies one versioned
+  `add-item`, `update-item`, `remove-item`, or `set-checked` action to an active
+  list. Generated-item removals are retained internally so a later
+  recalculation cannot silently restore them; user-added items are removed
+  outright. A stale list version returns
+  `409 GROCERY_LIST_VERSION_CONFLICT`.
 
 The response contains seven ordered days. Each day contains breakfast, lunch,
 and dinner slots; independently allocated quarter-serving portions; the total
@@ -305,6 +317,6 @@ Only active, unarchived, planning-ready saved recipes are candidates. The
 planner uses the previous 14 days of stored dinners as a penalty and never
 calls AI. Generation changes only the selected week's current draft. A trusted
 Friday schedule invokes the same deterministic application path and creates
-the next week's draft only when one does not already exist. Approval,
-conversational revision, immutable meal snapshots, persistent grocery edits,
-and checked state begin in Phase 5.
+the next week's draft only when one does not already exist. Phase 5a implements
+approval, immutable meal snapshots, and persistent grocery edits. Approved meal
+changes, history, and conversational revision follow in 5b and 5c.

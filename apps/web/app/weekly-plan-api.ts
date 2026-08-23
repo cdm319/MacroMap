@@ -1,10 +1,13 @@
 import {
   apiErrorSchema,
+  groceryListMutationSchema,
   groceryListSchema,
+  weeklyPlanApprovalSchema,
   weeklyPlanGenerateRequestSchema,
   weeklyPlanMutationSchema,
   weeklyPlanSchema,
   type GroceryList,
+  type GroceryListMutation,
   type WeeklyPlan,
   type WeeklyPlanMutation,
 } from '@macromap/contracts';
@@ -15,6 +18,7 @@ type WithoutVersion<T> = T extends { version: number }
   : never;
 
 export type WeeklyPlanChange = WithoutVersion<WeeklyPlanMutation>;
+export type GroceryListChange = WithoutVersion<GroceryListMutation>;
 
 export async function getWeeklyPlan(
   config: ApiConfig,
@@ -36,6 +40,43 @@ export async function getGroceryList(
   const response = await apiRequest(
     config,
     `${config.baseUrl}/v1/weekly-plans/${weekStart}/grocery-list`,
+  );
+  return groceryListSchema.parse(await response.json());
+}
+
+export async function approveWeeklyPlan(
+  config: ApiConfig,
+  weekStart: string,
+  version: number,
+): Promise<WeeklyPlan> {
+  const body = weeklyPlanApprovalSchema.parse({ version });
+  const response = await apiRequest(
+    config,
+    `${config.baseUrl}/v1/weekly-plans/${weekStart}/approve`,
+    {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+    },
+  );
+  return weeklyPlanSchema.parse(await response.json());
+}
+
+export async function updateGroceryList(
+  config: ApiConfig,
+  weekStart: string,
+  change: GroceryListChange,
+  version: number,
+): Promise<GroceryList> {
+  const body = groceryListMutationSchema.parse({ ...change, version });
+  const response = await apiRequest(
+    config,
+    `${config.baseUrl}/v1/weekly-plans/${weekStart}/grocery-list`,
+    {
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+      method: 'PATCH',
+    },
   );
   return groceryListSchema.parse(await response.json());
 }

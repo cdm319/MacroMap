@@ -166,6 +166,74 @@
   margin-top: 0.75rem;
 }
 
+.grocery-list li > label {
+  display: flex;
+  gap: 0.55rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.grocery-list li > label input {
+  flex: none;
+}
+
+.grocery-item-checked > label span,
+.grocery-item-checked > strong {
+  color: var(--color-muted);
+  text-decoration: line-through;
+}
+
+.grocery-item-actions {
+  display: flex;
+  flex: none;
+  gap: 0.35rem;
+}
+
+.grocery-item-actions button,
+.grocery-edit-item button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.grocery-add-item,
+.grocery-edit-item {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 7rem 6rem auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.grocery-add-item {
+  margin-top: 1rem;
+}
+
+.grocery-edit-item {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.grocery-add-item input,
+.grocery-edit-item input {
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid rgb(35 67 50 / 18%);
+  border-radius: 0.5rem;
+  background: white;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.grocery-add-item .secondary-button {
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+}
+
 .weekly-timetable {
   display: grid;
   gap: 1.25rem;
@@ -546,6 +614,11 @@
 @media (max-width: 44rem) {
   .grocery-list ul {
     grid-template-columns: 1fr;
+  }
+
+  .grocery-add-item,
+  .grocery-edit-item {
+    grid-template-columns: 1fr 1fr;
   }
 
   .weekly-plan-heading {

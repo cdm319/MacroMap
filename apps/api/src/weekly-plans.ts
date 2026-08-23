@@ -1,26 +1,36 @@
+import { randomUUID } from 'node:crypto';
 import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
 } from 'aws-lambda';
 import {
+  groceryListMutationSchema,
   groceryListSchema,
+  weeklyPlanApprovalSchema,
   weeklyPlanGenerateRequestSchema,
   weeklyPlanMutationSchema,
   weeklyPlanSchema,
   type WeeklyPlanMutation,
 } from '@macromap/contracts';
 import {
+  GroceryListVersionConflictError,
+  WeeklyPlanApprovedError,
   WeeklyPlanVersionConflictError,
   type StoredWeeklyPlan,
   type WeeklyPlanContext,
   type WeeklyPlanRepository,
 } from '@macromap/database';
 import {
+  applyGroceryMutation,
+  createActiveGroceryItems,
+  createMealSnapshots,
   generateGroceryItems,
   generateWeeklyPlan,
   replaceWeeklyPlanMeal,
   setWeeklyPlanMealPinned,
   setWeeklyPlanMealPortion,
+  unpinPlan,
+  visibleGroceryItems,
   type FixedPlanningSlot,
   type GeneratedWeeklyPlan,
 } from '@macromap/domain';
@@ -84,11 +94,17 @@ export async function handleWeeklyPlanRequest(
   if (event.routeKey === 'GET /v1/weekly-plans/{weekStart}/grocery-list') {
     return getGroceryList(repository, subject, weekStart, requestId);
   }
+  if (event.routeKey === 'PATCH /v1/weekly-plans/{weekStart}/grocery-list') {
+    return mutateGroceryList(repository, event, subject, weekStart, requestId);
+  }
   if (event.routeKey === 'PATCH /v1/weekly-plans/{weekStart}') {
     return mutatePlan(repository, event, subject, weekStart, requestId);
   }
   if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/generate') {
     return generatePlan(repository, event, subject, weekStart, requestId);
+  }
+  if (event.routeKey === 'POST /v1/weekly-plans/{weekStart}/approve') {
+    return approvePlan(repository, event, subject, weekStart, requestId);
   }
   return errorResponse(404, 'NOT_FOUND', 'Endpoint not found.', requestId);
 }
@@ -109,6 +125,19 @@ async function getGroceryList(
         requestId,
       );
     }
+    if (plan.status === 'approved') {
+      const list = await repository.findActiveGroceryList(subject, weekStart);
+      if (list === undefined) {
+        throw new Error('The active grocery list is unavailable.');
+      }
+      const result = groceryListSchema.safeParse({
+        ...list,
+        items: visibleGroceryItems(list.items),
+        kind: 'active',
+      });
+      if (result.success) return jsonResponse(200, result.data);
+      throw new Error('The active grocery list is invalid.');
+    }
     const recipeIds = [
       ...new Set(
         plan.days.flatMap(({ slots }) =>
@@ -119,6 +148,7 @@ async function getGroceryList(
     const recipes = await repository.loadGroceryRecipes(subject, recipeIds);
     const result = groceryListSchema.safeParse({
       items: generateGroceryItems(plan, recipes),
+      kind: 'provisional',
       planVersion: plan.version,
       weekStart,
     });
@@ -145,6 +175,145 @@ async function getGroceryList(
       'grocery_list_load_failed',
       requestId,
       'MacroMap could not build this grocery list.',
+    );
+  }
+}
+
+async function approvePlan(
+  repository: WeeklyPlanRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  subject: string,
+  weekStart: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const request = weeklyPlanApprovalSchema.safeParse(parseBody(event.body));
+  if (!request.success) return invalidPlanChange(requestId);
+
+  try {
+    const current = await repository.find(subject, weekStart);
+    if (current === undefined) {
+      return errorResponse(
+        404,
+        'PLAN_NOT_FOUND',
+        'No draft has been generated for this week yet.',
+        requestId,
+      );
+    }
+    assertDraftVersion(current, request.data.version);
+    const recipeIds = [
+      ...new Set(
+        current.days.flatMap(({ slots }) =>
+          slots.flatMap(({ meal }) => (meal === null ? [] : [meal.recipeId])),
+        ),
+      ),
+    ];
+    const recipes = await repository.loadSnapshotRecipes(subject, recipeIds);
+    const plan = unpinPlan(current);
+    const snapshots = createMealSnapshots(plan, recipes);
+    const groceries = createActiveGroceryItems(plan, snapshots, randomUUID);
+    const approved = await repository.approve(
+      subject,
+      plan,
+      snapshots,
+      groceries,
+      request.data.version,
+    );
+    return approved === undefined
+      ? errorResponse(
+          403,
+          'ACCOUNT_NOT_BOOTSTRAPPED',
+          'This account has not been connected to MacroMap yet.',
+          requestId,
+        )
+      : validatedPlanResponse(approved, requestId);
+  } catch (error) {
+    if (error instanceof WeeklyPlanVersionConflictError) {
+      return versionConflict(requestId);
+    }
+    if (error instanceof WeeklyPlanApprovedError) {
+      return planAlreadyApproved(requestId);
+    }
+    if (error instanceof RangeError) {
+      return errorResponse(
+        422,
+        'PLAN_APPROVAL_INVALID',
+        error.message,
+        requestId,
+      );
+    }
+    return databaseErrorResponse(
+      error,
+      'weekly_plan_approval_failed',
+      requestId,
+      'MacroMap could not approve this weekly plan.',
+    );
+  }
+}
+
+async function mutateGroceryList(
+  repository: WeeklyPlanRepository,
+  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+  subject: string,
+  weekStart: string,
+  requestId: string,
+): Promise<APIGatewayProxyStructuredResultV2> {
+  const request = groceryListMutationSchema.safeParse(parseBody(event.body));
+  if (!request.success) return invalidPlanChange(requestId);
+
+  try {
+    const current = await repository.findActiveGroceryList(subject, weekStart);
+    if (current === undefined) {
+      return errorResponse(
+        404,
+        'ACTIVE_GROCERY_LIST_NOT_FOUND',
+        'Approve this weekly plan before editing its grocery list.',
+        requestId,
+      );
+    }
+    const items = applyGroceryMutation(current.items, request.data, randomUUID);
+    const saved = await repository.saveGroceryList(
+      subject,
+      weekStart,
+      items,
+      request.data.version,
+    );
+    if (saved === undefined) {
+      return errorResponse(
+        404,
+        'ACTIVE_GROCERY_LIST_NOT_FOUND',
+        'Approve this weekly plan before editing its grocery list.',
+        requestId,
+      );
+    }
+    const result = groceryListSchema.safeParse({
+      ...saved,
+      items: visibleGroceryItems(saved.items),
+      kind: 'active',
+    });
+    if (result.success) return jsonResponse(200, result.data);
+    throw new Error('The active grocery list is invalid.');
+  } catch (error) {
+    if (error instanceof GroceryListVersionConflictError) {
+      return errorResponse(
+        409,
+        'GROCERY_LIST_VERSION_CONFLICT',
+        error.message,
+        requestId,
+      );
+    }
+    if (error instanceof RangeError) {
+      return errorResponse(
+        404,
+        'GROCERY_ITEM_NOT_FOUND',
+        error.message,
+        requestId,
+      );
+    }
+    return databaseErrorResponse(
+      error,
+      'grocery_list_update_failed',
+      requestId,
+      'MacroMap could not update this grocery list.',
     );
   }
 }
@@ -217,6 +386,9 @@ async function generatePlan(
     if (error instanceof WeeklyPlanVersionConflictError) {
       return versionConflict(requestId);
     }
+    if (error instanceof WeeklyPlanApprovedError) {
+      return planAlreadyApproved(requestId);
+    }
     if (error instanceof RangeError) {
       return errorResponse(
         422,
@@ -281,6 +453,9 @@ async function mutatePlan(
   } catch (error) {
     if (error instanceof WeeklyPlanVersionConflictError) {
       return versionConflict(requestId);
+    }
+    if (error instanceof WeeklyPlanApprovedError) {
+      return planAlreadyApproved(requestId);
     }
     if (error instanceof RangeError) {
       return errorResponse(
@@ -353,7 +528,7 @@ function assertDraftVersion(
     return;
   }
   if (plan.status !== 'draft') {
-    throw new RangeError('Only the current draft can be changed.');
+    throw new WeeklyPlanApprovedError();
   }
   if (plan.version !== expectedVersion) {
     throw new WeeklyPlanVersionConflictError();
@@ -385,6 +560,17 @@ function versionConflict(requestId: string): APIGatewayProxyStructuredResultV2 {
     409,
     'PLAN_VERSION_CONFLICT',
     'This draft changed in another browser. Refresh it and try again.',
+    requestId,
+  );
+}
+
+function planAlreadyApproved(
+  requestId: string,
+): APIGatewayProxyStructuredResultV2 {
+  return errorResponse(
+    409,
+    'PLAN_ALREADY_APPROVED',
+    'This plan is already active.',
     requestId,
   );
 }

@@ -149,11 +149,15 @@ function planningRepository(
   overrides: Partial<WeeklyPlanRepository> = {},
 ): WeeklyPlanRepository {
   return {
+    approve: vi.fn().mockResolvedValue(undefined),
     find: vi.fn().mockResolvedValue(undefined),
+    findActiveGroceryList: vi.fn().mockResolvedValue(undefined),
     listPlanningSubjects: vi.fn().mockResolvedValue([subject]),
     loadContext: vi.fn().mockResolvedValue(context),
     loadGroceryRecipes: vi.fn().mockResolvedValue([]),
+    loadSnapshotRecipes: vi.fn().mockResolvedValue([]),
     replace: vi.fn(async (_subject, plan) => storedPlan(plan)),
+    saveGroceryList: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -161,6 +165,7 @@ function planningRepository(
 function storedPlan(plan: GeneratedWeeklyPlan): StoredWeeklyPlan {
   return {
     ...plan,
+    approvedAt: null,
     generatedAt: '2026-03-27T17:00:00.000Z',
     id: '00000000-0000-4000-8000-000000000401',
     status: 'draft',

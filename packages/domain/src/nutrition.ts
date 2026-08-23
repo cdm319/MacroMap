@@ -1192,6 +1192,27 @@ const defaultMeasureGrams = new Map([
   ['unit', 100],
 ]);
 
+export interface MeasuredIngredientWeight {
+  readonly grams: number;
+  readonly reviewRequired: boolean;
+}
+
+export function measureIngredientWeight(
+  ingredient: Pick<RecipeIngredient, 'name' | 'quantity' | 'unit'>,
+): MeasuredIngredientWeight | null {
+  const match = matchFood(ingredient.name);
+  if (match === null) return null;
+  const quantity = normaliseQuantity(ingredient, match.rule);
+  if (quantity === null) return null;
+  return {
+    grams: Number(quantity.milligrams) / 1_000,
+    reviewRequired:
+      quantity.assumed ||
+      quantity.source === 'estimated_count' ||
+      match.confidence === 'low',
+  };
+}
+
 export function estimateRecipeNutrition(
   ingredients: ReadonlyArray<RecipeIngredient>,
   servingCount: number,
@@ -1383,7 +1404,7 @@ function findIngredientRule(
 }
 
 function normaliseQuantity(
-  ingredient: RecipeIngredient,
+  ingredient: Pick<RecipeIngredient, 'quantity' | 'unit'>,
   rule: IngredientRule | undefined,
 ): {
   readonly assumed: boolean;
@@ -1393,7 +1414,7 @@ function normaliseQuantity(
   const { quantity } = ingredient;
   if (!Number.isFinite(quantity) || quantity <= 0) return null;
 
-  const unit = ingredient.unit.trim().toLowerCase();
+  const unit = singular(ingredient.unit.trim().toLowerCase());
   const mass = massUnits.get(unit);
   if (mass !== undefined) {
     return measuredQuantity(quantity * mass.grams, mass.source, false);
@@ -1497,7 +1518,7 @@ function normaliseName(value: string): string {
     .join(' ');
 }
 
-function normaliseIngredientName(value: string): string {
+export function normaliseIngredientName(value: string): string {
   const words = normaliseName(value)
     .split(' ')
     .filter(

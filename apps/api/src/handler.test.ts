@@ -509,14 +509,20 @@ describe('authenticated household API', () => {
         id: '00000000-0000-4000-8000-000000000201',
         ingredients: [
           {
-            canonical: { id: 'cofid:11-001', name: 'rolled oats' },
             name: 'oats',
+            nutritionMatch: {
+              grams: 400,
+              id: 'cofid:11-001',
+              matchConfidence: 'high',
+              name: 'rolled oats',
+              reviewRequired: false,
+            },
             quantity: 400,
             unit: 'g',
           },
           {
-            canonical: null,
             name: 'milk',
+            nutritionMatch: null,
             quantity: 1,
             unit: 'l',
           },

@@ -9,7 +9,7 @@ vi.mock('drizzle-orm/aws-data-api/pg', () => ({ drizzle: mocks.drizzle }));
 import { createDataApiWeeklyPlanRepository } from './weekly-plan-data-api.js';
 
 describe('Data API weekly plan repository', () => {
-  it('loads authorised recipe quantities with high-confidence canonical identities', async () => {
+  it('loads authorised recipe quantities with their nutrition matches', async () => {
     const recipeId = '00000000-0000-4000-8000-000000000201';
     const recipeRows = [
       {
@@ -96,14 +96,26 @@ describe('Data API weekly plan repository', () => {
         id: recipeId,
         ingredients: [
           {
-            canonical: { id: 'cofid:18-290', name: 'chicken breast' },
             name: 'chicken breasts',
+            nutritionMatch: {
+              grams: 400,
+              id: 'cofid:18-290',
+              matchConfidence: 'high',
+              name: 'chicken breast',
+              reviewRequired: false,
+            },
             quantity: 400,
             unit: 'g',
           },
           {
-            canonical: null,
             name: 'garlic',
+            nutritionMatch: {
+              grams: 6,
+              id: 'cofid:13-145',
+              matchConfidence: 'medium',
+              name: 'garlic',
+              reviewRequired: true,
+            },
             quantity: 2,
             unit: 'cloves',
           },

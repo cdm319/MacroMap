@@ -36,7 +36,7 @@ Current progress:
   a 500-recipe library size.
 - Phase 4d is complete. The current draft produces an authenticated provisional
   grocery list that scales exact recipe quantities by planned batch size,
-  consolidates compatible units and high-confidence ingredient identities, and
+  consolidates compatible units and reliable ingredient identities, and
   updates after every plan change. Ambiguous units remain separate and visible
   for human review.
 - Phase 4e, the remaining Phase 5 work, and Phase 6 have not started.
@@ -157,8 +157,9 @@ Deliverables:
   planner compute sized for a 500-recipe library.
 - **4d — Grocery generation:** a provisional grocery list generated from the
   current plan, with exact portion scaling, compatible-unit and
-  canonical-ingredient consolidation, deterministic ordering, and visible
-  review markers where quantities cannot be safely combined.
+  canonical-ingredient consolidation; solid household measures are reconciled
+  in grams while true liquids remain in millilitres. Ordering is deterministic
+  and quantities that cannot be safely combined remain visibly marked.
 - **4e — Hardening:** immutable planned-meal recipe snapshots, deterministic
   tie-breaking, exact grocery reconciliation to snapshots, and idempotent
   Friday 17:00 `Europe/London` draft generation.

@@ -84,6 +84,13 @@ export interface PlanningDiagnostic {
   readonly message: string;
 }
 
+export interface PlanningDiagnosticRecipe {
+  readonly id: string;
+  readonly mealTypes: ReadonlyArray<MealType>;
+  readonly nutritionConfidence: PlanningRecipe['nutritionConfidence'];
+  readonly title: string;
+}
+
 const variationDiagnosticCodes: Record<
   MealType,
   {
@@ -220,7 +227,7 @@ export function generateWeeklyPlan(
   const days = buildDays(winner, input, fixed.pinnedSlots);
   return {
     days,
-    diagnostics: buildDiagnostics(days, winner, input),
+    diagnostics: buildWeeklyPlanDiagnostics(days, input.recipes, input.people),
     seed: input.weekStart,
     weekStart: input.weekStart,
   };
@@ -1075,14 +1082,14 @@ function buildDays(
   });
 }
 
-function buildDiagnostics(
+export function buildWeeklyPlanDiagnostics(
   days: ReadonlyArray<PlannedDay>,
-  state: PlanState,
-  input: WeeklyPlanningInput,
+  recipes: ReadonlyArray<PlanningDiagnosticRecipe>,
+  people: ReadonlyArray<Pick<PlanningPerson, 'displayName' | 'id'>>,
 ): ReadonlyArray<PlanningDiagnostic> {
   const diagnostics: PlanningDiagnostic[] = [];
   for (const mealType of mealTypes) {
-    if (!input.recipes.some((recipe) => recipe.mealTypes.includes(mealType))) {
+    if (!recipes.some((recipe) => recipe.mealTypes.includes(mealType))) {
       diagnostics.push({
         code: 'MEAL_TYPE_UNAVAILABLE',
         message: `No planning-ready ${mealType} recipe is available, so those slots are empty.`,
@@ -1104,10 +1111,10 @@ function buildDiagnostics(
   }
 
   for (const mealType of mealTypes) {
-    addVariationDiagnostics(diagnostics, days, input, mealType);
+    addVariationDiagnostics(diagnostics, days, recipes, mealType);
   }
 
-  for (const person of input.people) {
+  for (const person of people) {
     const dates = days.flatMap((day) => {
       const macros = day.macros.find(({ personId }) => personId === person.id);
       return macros !== undefined &&
@@ -1123,9 +1130,16 @@ function buildDiagnostics(
     }
   }
 
+  const usedRecipeIds = new Set(
+    days.flatMap(({ slots }) =>
+      slots.flatMap(({ meal }) => (meal === null ? [] : [meal.recipeId])),
+    ),
+  );
   const lowConfidenceRecipes = new Set(
-    state.meals.flatMap((meal) =>
-      meal?.recipe.nutritionConfidence === 'low' ? [meal.recipe.title] : [],
+    recipes.flatMap((recipe) =>
+      recipe.nutritionConfidence === 'low' && usedRecipeIds.has(recipe.id)
+        ? [recipe.title]
+        : [],
     ),
   );
   if (lowConfidenceRecipes.size > 0) {
@@ -1140,7 +1154,7 @@ function buildDiagnostics(
 function addVariationDiagnostics(
   diagnostics: PlanningDiagnostic[],
   days: ReadonlyArray<PlannedDay>,
-  input: WeeklyPlanningInput,
+  recipes: ReadonlyArray<PlanningDiagnosticRecipe>,
   mealType: MealType,
 ): void {
   const recipeIds = days
@@ -1160,7 +1174,7 @@ function addVariationDiagnostics(
     ([, count]) => count > target.maximumUses,
   );
   if (repeated !== undefined) {
-    const recipe = input.recipes.find(({ id }) => id === repeated[0]);
+    const recipe = recipes.find(({ id }) => id === repeated[0]);
     diagnostics.push({
       code: codes.repeated,
       message: `${recipe?.title ?? `A ${mealType}`} appears ${repeated[1]} times at ${mealType}; the normal maximum is ${target.maximumUses}.`,

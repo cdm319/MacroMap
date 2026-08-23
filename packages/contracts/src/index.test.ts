@@ -15,6 +15,7 @@ import {
   runtimeConfigSchema,
   sessionResponseSchema,
   weeklyPlanGenerateRequestSchema,
+  weeklyPlanHistorySchema,
   weeklyPlanDiagnosticSchema,
   weeklyPlanMutationSchema,
   weeklyPlanPortionSchema,
@@ -552,6 +553,19 @@ describe('shared API contracts', () => {
         weeklyPlanDiagnosticSchema.parse({ code, message: 'Shortfall.' }),
       ).toEqual({ code, message: 'Shortfall.' });
     }
+  });
+
+  it('accepts approved weekly plan history summaries', () => {
+    const history = {
+      items: [
+        {
+          approvedAt: '2026-08-23T12:00:00.000Z',
+          weekStart: '2026-08-24',
+        },
+      ],
+    };
+
+    expect(weeklyPlanHistorySchema.parse(history)).toEqual(history);
   });
 
   it('accepts a provisional grocery list tied to one plan version', () => {

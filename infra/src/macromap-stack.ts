@@ -357,6 +357,15 @@ export class MacroMapStack extends Stack {
     api.addRoutes({
       authorizer,
       integration: new HttpLambdaIntegration(
+        'WeeklyPlanHistoryIntegration',
+        sessionFunction,
+      ),
+      methods: [HttpMethod.GET],
+      path: '/v1/weekly-plans',
+    });
+    api.addRoutes({
+      authorizer,
+      integration: new HttpLambdaIntegration(
         'WeeklyPlanGenerationIntegration',
         plannerFunction,
       ),

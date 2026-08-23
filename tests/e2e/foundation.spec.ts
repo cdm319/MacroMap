@@ -580,6 +580,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   );
 
   const weekStart = upcomingMonday();
+  const pastWeekStart = addLocalDays(weekStart, -14);
   const recipeId = '00000000-0000-4000-8000-000000000201';
   const plan = {
     approvedAt: null as string | null,
@@ -634,6 +635,58 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   let groceryChecked = false;
   let groceryVersion = 1;
   const changes: unknown[] = [];
+  const pastPlan = structuredClone(plan);
+  pastPlan.approvedAt = '2026-08-09T12:00:00.000Z';
+  pastPlan.days = pastPlan.days.map((day, index) => ({
+    ...day,
+    date: addLocalDays(pastWeekStart, index),
+  }));
+  pastPlan.seed = pastWeekStart;
+  pastPlan.status = 'approved';
+  pastPlan.version = 2;
+  pastPlan.weekStart = pastWeekStart;
+  await page.route('https://api.example.test/v1/weekly-plans', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      json: {
+        items: [
+          {
+            approvedAt: pastPlan.approvedAt,
+            weekStart: pastWeekStart,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    `https://api.example.test/v1/weekly-plans/${pastWeekStart}`,
+    (route) =>
+      route.fulfill({ contentType: 'application/json', json: pastPlan }),
+  );
+  await page.route(
+    `https://api.example.test/v1/weekly-plans/${pastWeekStart}/grocery-list`,
+    (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        json: {
+          items: [
+            {
+              checked: true,
+              id: '00000000-0000-4000-8000-000000000601',
+              name: 'historic oats',
+              quantity: 500,
+              reviewRequired: false,
+              source: 'generated',
+              unit: 'g',
+            },
+          ],
+          kind: 'active',
+          planVersion: pastPlan.version,
+          version: 1,
+          weekStart: pastWeekStart,
+        },
+      }),
+  );
   await page.route(
     `https://api.example.test/v1/weekly-plans/${weekStart}`,
     (route) => {
@@ -797,6 +850,7 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await expect(page.getByLabel('View week')).toHaveValue(weekStart);
   await expect(
     page.getByRole('heading', { level: 1, name: 'Your weekly map' }),
   ).toBeVisible();
@@ -925,7 +979,15 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Regenerate alternatives' }),
   ).toHaveCount(0);
-  await expect(mondayDinner.getByRole('combobox').first()).toBeDisabled();
+  const approvedChrisPortion = page
+    .locator('.plan-day')
+    .first()
+    .locator('.meal-slot')
+    .nth(2)
+    .getByLabel(/^Chris portion for .* on Monday$/u);
+  await expect(approvedChrisPortion).toBeEnabled();
+  await approvedChrisPortion.selectOption('2');
+  await expect(approvedChrisPortion).toHaveValue('2');
   const oats = page.getByRole('checkbox', { name: 'rolled oats' });
   await oats.click();
   await expect(oats).toBeChecked();
@@ -948,6 +1010,14 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   ).toBe(0);
   expect(Math.max(...actionLeftEdges) - Math.min(...actionLeftEdges)).toBe(0);
   await expect(page.getByRole('button', { name: 'Add item' })).toBeVisible();
+
+  await page.getByLabel('View week').selectOption(pastWeekStart);
+  await expect(page.getByText('Plan history', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('checkbox', { name: 'historic oats' }),
+  ).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add item' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Replace /u })).toHaveCount(0);
 });
 
 test('saves targets through the authenticated API', async ({ page }) => {

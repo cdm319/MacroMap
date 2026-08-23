@@ -197,7 +197,8 @@ frozen while today's and future meals remain editable.
 Drafts use the latest recipe data. Approval snapshots recipe instructions,
 nutrition, and quantities so later library edits cannot silently alter the
 active plan or grocery list. Subsequent plan revisions create updated snapshots
-only for affected meals.
+only for affected meals. Approved weeks remain available as read-only plan and
+grocery history once they are in the past.
 
 ## Grocery list
 

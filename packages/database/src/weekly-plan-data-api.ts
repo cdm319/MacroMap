@@ -15,7 +15,17 @@ import type {
   PlanningRecipe,
   StoredGroceryItem,
 } from '@macromap/domain';
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+} from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/aws-data-api/pg';
 import type { DataApiDatabaseConfig } from './data-api.js';
 import {
@@ -58,9 +68,24 @@ export interface StoredActiveGroceryList {
   readonly weekStart: string;
 }
 
+export interface StoredActiveWeek {
+  readonly groceryList: StoredActiveGroceryList;
+  readonly people: ReadonlyArray<{
+    readonly displayName: string;
+    readonly id: string;
+  }>;
+  readonly plan: StoredWeeklyPlan;
+  readonly snapshots: ReadonlyArray<PlannedMealSnapshot>;
+}
+
+export interface ApprovedWeeklyPlanSummary {
+  readonly approvedAt: string;
+  readonly weekStart: string;
+}
+
 export class WeeklyPlanVersionConflictError extends Error {
   constructor() {
-    super('This draft changed in another browser. Refresh it and try again.');
+    super('This plan changed in another browser. Refresh it and try again.');
     this.name = 'WeeklyPlanVersionConflictError';
   }
 }
@@ -93,6 +118,10 @@ export interface WeeklyPlanRepository {
     subject: string,
     weekStart: string,
   ): Promise<StoredWeeklyPlan | undefined>;
+  findActiveWeek(
+    subject: string,
+    weekStart: string,
+  ): Promise<StoredActiveWeek | undefined>;
   loadContext(
     subject: string,
     weekStart: string,
@@ -110,6 +139,9 @@ export interface WeeklyPlanRepository {
     weekStart: string,
   ): Promise<StoredActiveGroceryList | undefined>;
   listPlanningSubjects(): Promise<ReadonlyArray<string>>;
+  listApproved(
+    subject: string,
+  ): Promise<ReadonlyArray<ApprovedWeeklyPlanSummary>>;
   replace(
     subject: string,
     plan: GeneratedWeeklyPlan,
@@ -121,6 +153,14 @@ export interface WeeklyPlanRepository {
     items: ReadonlyArray<StoredGroceryItem>,
     expectedVersion: number,
   ): Promise<StoredActiveGroceryList | undefined>;
+  saveActiveWeek(
+    subject: string,
+    plan: GeneratedWeeklyPlan,
+    snapshots: ReadonlyArray<PlannedMealSnapshot>,
+    groceryItems: ReadonlyArray<StoredGroceryItem>,
+    expectedPlanVersion: number,
+    expectedGroceryVersion: number,
+  ): Promise<StoredWeeklyPlan | undefined>;
 }
 
 export function createDataApiWeeklyPlanRepository(
@@ -245,6 +285,62 @@ export function createDataApiWeeklyPlanRepository(
         id: row.id,
         status: row.status,
         version: row.version,
+      };
+    },
+
+    async findActiveWeek(subject, weekStart) {
+      const [row] = await database
+        .select({
+          approvedAt: weeklyPlans.approvedAt,
+          draft: weeklyPlans.draft,
+          groceryItems: groceryLists.items,
+          groceryVersion: groceryLists.version,
+          householdId: weeklyPlans.householdId,
+          id: weeklyPlans.id,
+          mealSnapshots: weeklyPlans.mealSnapshots,
+          planVersion: weeklyPlans.version,
+          updatedAt: weeklyPlans.updatedAt,
+          weekStart: weeklyPlans.weekStart,
+        })
+        .from(weeklyPlans)
+        .innerJoin(groceryLists, eq(groceryLists.weeklyPlanId, weeklyPlans.id))
+        .innerJoin(
+          accountIdentities,
+          eq(accountIdentities.householdId, weeklyPlans.householdId),
+        )
+        .where(
+          and(
+            eq(accountIdentities.cognitoSubject, subject),
+            eq(weeklyPlans.weekStart, weekStart),
+            eq(weeklyPlans.status, 'approved'),
+          ),
+        );
+      if (row === undefined) return undefined;
+      if (row.approvedAt === null || row.mealSnapshots === null) {
+        throw new Error('Persisted active week is incomplete.');
+      }
+      const peopleRows = await database
+        .select({ displayName: people.displayName, id: people.id })
+        .from(people)
+        .where(eq(people.householdId, row.householdId))
+        .orderBy(asc(people.sortOrder));
+      return {
+        groceryList: {
+          items: row.groceryItems,
+          planVersion: row.planVersion,
+          version: row.groceryVersion,
+          weekStart: row.weekStart,
+        },
+        people: peopleRows,
+        plan: {
+          ...row.draft,
+          approvedAt: row.approvedAt.toISOString(),
+          generatedAt: row.updatedAt.toISOString(),
+          id: row.id,
+          status: 'approved',
+          version: row.planVersion,
+        },
+        snapshots: row.mealSnapshots,
       };
     },
 
@@ -410,6 +506,35 @@ export function createDataApiWeeklyPlanRepository(
       return rows.map(({ subject }) => subject);
     },
 
+    async listApproved(subject) {
+      const rows = await database
+        .select({
+          approvedAt: weeklyPlans.approvedAt,
+          weekStart: weeklyPlans.weekStart,
+        })
+        .from(weeklyPlans)
+        .innerJoin(
+          accountIdentities,
+          eq(accountIdentities.householdId, weeklyPlans.householdId),
+        )
+        .where(
+          and(
+            eq(accountIdentities.cognitoSubject, subject),
+            eq(weeklyPlans.status, 'approved'),
+          ),
+        )
+        .orderBy(desc(weeklyPlans.weekStart));
+      return rows.map((row) => {
+        if (row.approvedAt === null) {
+          throw new Error('Persisted approved plan is incomplete.');
+        }
+        return {
+          approvedAt: row.approvedAt.toISOString(),
+          weekStart: row.weekStart,
+        };
+      });
+    },
+
     async loadGroceryRecipes(subject, recipeIds) {
       const ids = [...new Set(recipeIds)];
       if (ids.length === 0) return [];
@@ -478,6 +603,11 @@ export function createDataApiWeeklyPlanRepository(
       const authorisedRecipes = and(
         eq(accountIdentities.cognitoSubject, subject),
         inArray(recipes.id, ids),
+        isNull(recipes.archivedAt),
+        isNotNull(recipes.nutritionKcal),
+        isNotNull(recipes.nutritionProteinGrams),
+        isNotNull(recipes.nutritionCarbsGrams),
+        isNotNull(recipes.nutritionFatGrams),
       );
       const [recipeRows, ingredientRows, stepRows, tagRows] = await Promise.all(
         [
@@ -716,6 +846,97 @@ export function createDataApiWeeklyPlanRepository(
           planVersion: existing.planVersion,
           version,
           weekStart,
+        };
+      });
+    },
+
+    async saveActiveWeek(
+      subject,
+      plan,
+      snapshots,
+      groceryItems,
+      expectedPlanVersion,
+      expectedGroceryVersion,
+    ) {
+      const now = new Date();
+      return database.transaction(async (transaction) => {
+        const [existing] = await transaction
+          .select({
+            approvedAt: weeklyPlans.approvedAt,
+            groceryVersion: groceryLists.version,
+            id: weeklyPlans.id,
+            planVersion: weeklyPlans.version,
+          })
+          .from(weeklyPlans)
+          .innerJoin(
+            groceryLists,
+            eq(groceryLists.weeklyPlanId, weeklyPlans.id),
+          )
+          .innerJoin(
+            accountIdentities,
+            eq(accountIdentities.householdId, weeklyPlans.householdId),
+          )
+          .where(
+            and(
+              eq(accountIdentities.cognitoSubject, subject),
+              eq(weeklyPlans.weekStart, plan.weekStart),
+              eq(weeklyPlans.status, 'approved'),
+            ),
+          );
+        if (existing === undefined || existing.approvedAt === null) {
+          return undefined;
+        }
+        if (existing.planVersion !== expectedPlanVersion) {
+          throw new WeeklyPlanVersionConflictError();
+        }
+        if (existing.groceryVersion !== expectedGroceryVersion) {
+          throw new GroceryListVersionConflictError();
+        }
+
+        const version = expectedPlanVersion + 1;
+        const [updatedPlan] = await transaction
+          .update(weeklyPlans)
+          .set({
+            draft: plan,
+            mealSnapshots: [...snapshots],
+            updatedAt: now,
+            version,
+          })
+          .where(
+            and(
+              eq(weeklyPlans.id, existing.id),
+              eq(weeklyPlans.version, expectedPlanVersion),
+              eq(weeklyPlans.status, 'approved'),
+            ),
+          )
+          .returning({ id: weeklyPlans.id });
+        if (updatedPlan === undefined) {
+          throw new WeeklyPlanVersionConflictError();
+        }
+        const [updatedList] = await transaction
+          .update(groceryLists)
+          .set({
+            items: [...groceryItems],
+            updatedAt: now,
+            version: expectedGroceryVersion + 1,
+          })
+          .where(
+            and(
+              eq(groceryLists.weeklyPlanId, existing.id),
+              eq(groceryLists.version, expectedGroceryVersion),
+            ),
+          )
+          .returning({ weeklyPlanId: groceryLists.weeklyPlanId });
+        if (updatedList === undefined) {
+          throw new GroceryListVersionConflictError();
+        }
+        return {
+          ...plan,
+          approvedAt: existing.approvedAt.toISOString(),
+          generatedAt: now.toISOString(),
+          id: existing.id,
+          status: 'approved',
+          version,
         };
       });
     },

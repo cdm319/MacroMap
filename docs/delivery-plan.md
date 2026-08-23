@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 5a implemented
+Status: Approved implementation sequence; Phase 5b implemented
 Last reviewed: 2026-08-23
 
 ## Delivery principles
@@ -42,14 +42,20 @@ Current progress:
 - Phase 4e is complete. Planner tie-breaking has an identifier fallback, and a
   single DST-aware Friday schedule creates the next week's draft only when it
   does not already exist. Retries and concurrent creation remain idempotent.
-- Phase 5a is implemented in source. Approval records immutable per-slot recipe
+- Phase 5a is complete. Approval records immutable per-slot recipe
   snapshots, removes draft-only pins, and creates an independently versioned
   active grocery list. The active list supports additions, edits, removals, and
-  checked state. Approved plans remain read-only until Phase 5b adds safe active
-  revisions and history. The owner applied and verified the additive
+  checked state. The owner applied and verified the additive
   `007-active-week.sql` production schema update on 23 August 2026; release now
-  awaits review and merge.
-- Phase 5b, Phase 5c, and Phase 6 have not started.
+  runs on that schema.
+- Phase 5b is implemented in source. Today's and future approved meals support
+  direct recipe replacement and human portion changes. Each change updates
+  only the affected snapshot, recalculates macros from approved snapshots, and
+  reconciles the grocery list while retaining additions, overrides, removals,
+  and checked state. Past meals are read-only, and approved weeks are available
+  from plan history. This slice needs no database schema update and awaits
+  review and merge.
+- Phase 5c and Phase 6 have not started.
 
 ## Phase 0: Repository and contracts
 
@@ -198,10 +204,11 @@ Delivery slices:
 
 - **5a — Approval and active groceries:** immutable per-slot recipe snapshots,
   atomic approval, and an independently editable active grocery list. Draft
-  pins end at approval, and active meal changes remain disabled until 5b.
+  pins end at approval.
 - **5b — Active-week safety and history:** preserve snapshots and grocery
-  overrides through current/future changes, freeze past meals, and expose plan
-  history.
+  decisions through atomic current/future meal changes, freeze past meals, and
+  expose approved plan history. Implemented without another table or schema
+  update.
 - **5c — Conversational revision:** bounded structured AI interpretation,
   deterministic validation, and the smallest viable plan change.
 

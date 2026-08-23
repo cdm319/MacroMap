@@ -60,4 +60,5 @@ tests, but must never be reapplied to production.
 Later additive schema updates live in `packages/database/sql/updates` and are
 applied manually by the owner before merging the code that uses them. Phase 5a
 uses `007-active-week.sql`; the owner applied it to production on 23 August 2026. It adds nullable approval snapshot fields and one active grocery-list
-table without transforming existing data, and must not be reapplied.
+table without transforming existing data, and must not be reapplied. Phase 5b
+reuses that structure and has no database command for the owner to run.

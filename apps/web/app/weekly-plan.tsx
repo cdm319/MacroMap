@@ -5,6 +5,7 @@ import type {
   MealType,
   SessionResponse,
   WeeklyPlan,
+  WeeklyPlanHistory,
 } from '@macromap/contracts';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { ApiConfig } from './api-client';
@@ -14,6 +15,7 @@ import {
   generateWeeklyPlan,
   getGroceryList,
   getWeeklyPlan,
+  getWeeklyPlanHistory,
   updateGroceryList,
   updateWeeklyPlan,
   type GroceryListChange,
@@ -45,7 +47,11 @@ interface SelectedSlot {
 const portionOptions = [0.5, 0.75, 1, 1.5, 2] as const;
 
 export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
-  const weekStart = nextMonday();
+  const planningWeekStart = nextMonday();
+  const [weekStart, setWeekStart] = useState(planningWeekStart);
+  const [history, setHistory] = useState<WeeklyPlanHistory | null>(
+    api === undefined ? { items: [] } : null,
+  );
   const [state, setState] = useState<PlanState>(
     api === undefined ? { kind: 'empty' } : { kind: 'loading' },
   );
@@ -60,12 +66,31 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     plan?.days.some((day) => day.slots.some((slot) => slot.pinned)) ?? false;
 
   const load = useCallback(async () => {
-    if (api === undefined) return;
+    if (api === undefined || history === null) return;
     setState(await loadPlanState(api, weekStart));
-  }, [api, weekStart]);
+  }, [api, history, weekStart]);
 
   useEffect(() => {
     if (api === undefined) return;
+    let active = true;
+    void getWeeklyPlanHistory(api)
+      .then((loaded) => {
+        if (!active) return;
+        setHistory(loaded);
+        setWeekStart(defaultWeekStart(loaded, planningWeekStart));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setHistory({ items: [] });
+        setMessage(messageFrom(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, planningWeekStart]);
+
+  useEffect(() => {
+    if (api === undefined || history === null) return;
     let active = true;
     void loadPlanState(api, weekStart).then((nextState) => {
       if (active) setState(nextState);
@@ -73,7 +98,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     return () => {
       active = false;
     };
-  }, [api, weekStart]);
+  }, [api, history, weekStart]);
 
   async function generate(startOver = false): Promise<void> {
     if (api === undefined) return;
@@ -132,6 +157,7 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     try {
       const updated = await approveWeeklyPlan(api, weekStart, plan.version);
       setState(await readyPlanState(api, weekStart, updated));
+      setHistory((current) => addHistoryWeek(current, updated));
     } catch (error) {
       setMessage(messageFrom(error));
     } finally {
@@ -211,51 +237,77 @@ export function WeeklyPlanView({ api, session }: WeeklyPlanViewProps) {
     void load();
   }
 
+  function chooseWeek(value: string): void {
+    setMessage(undefined);
+    setReplacement(undefined);
+    setState({ kind: 'loading' });
+    setWeekStart(value);
+  }
+
+  const weekOptions = availableWeeks(history, planningWeekStart);
+
   return (
     <section className="weekly-plan-page" aria-labelledby="weekly-plan-title">
       <header className="weekly-plan-heading">
         <div>
-          <p className="eyebrow">Next week</p>
+          <p className="eyebrow">{weekContext(weekStart)}</p>
           <h1 id="weekly-plan-title">Your weekly map</h1>
           <p>{weekLabel(weekStart)}</p>
         </div>
-        {api !== undefined && state.kind !== 'loading' ? (
-          <div className="plan-heading-actions">
-            {plan?.status === 'draft' && hasPins ? (
-              <button
-                className="secondary-button"
-                disabled={generating || updatingSlot !== undefined}
-                onClick={() => void generate(true)}
-              >
-                Start over
-              </button>
-            ) : null}
-            {plan?.status === 'approved' ? null : (
-              <button
-                className="primary-button"
-                disabled={generating || updatingSlot !== undefined}
-                onClick={() => void generate()}
-              >
-                {generating
-                  ? 'Planning…'
-                  : plan === null
-                    ? 'Generate draft'
-                    : hasPins
-                      ? 'Regenerate alternatives'
-                      : 'Regenerate draft'}
-              </button>
-            )}
-            {plan?.status === 'draft' ? (
-              <button
-                className="primary-button"
-                disabled={approving || generating || updatingSlot !== undefined}
-                onClick={() => void approve()}
-              >
-                {approving ? 'Approving…' : 'Approve plan'}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className="plan-heading-tools">
+          <label className="plan-week-picker">
+            <span>View week</span>
+            <select
+              onChange={(event) => chooseWeek(event.currentTarget.value)}
+              value={weekStart}
+            >
+              {weekOptions.map((value) => (
+                <option key={value} value={value}>
+                  {weekOptionLabel(value)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {api !== undefined && state.kind !== 'loading' ? (
+            <div className="plan-heading-actions">
+              {plan?.status === 'draft' && hasPins ? (
+                <button
+                  className="secondary-button"
+                  disabled={generating || updatingSlot !== undefined}
+                  onClick={() => void generate(true)}
+                >
+                  Start over
+                </button>
+              ) : null}
+              {plan?.status === 'approved' ? null : (
+                <button
+                  className="primary-button"
+                  disabled={generating || updatingSlot !== undefined}
+                  onClick={() => void generate()}
+                >
+                  {generating
+                    ? 'Planning…'
+                    : plan === null
+                      ? 'Generate draft'
+                      : hasPins
+                        ? 'Regenerate alternatives'
+                        : 'Regenerate draft'}
+                </button>
+              )}
+              {plan?.status === 'draft' ? (
+                <button
+                  className="primary-button"
+                  disabled={
+                    approving || generating || updatingSlot !== undefined
+                  }
+                  onClick={() => void approve()}
+                >
+                  {approving ? 'Approving…' : 'Approve plan'}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </header>
 
       {state.kind === 'loading' ? (
@@ -350,14 +402,14 @@ function Plan({
   readonly updatingGrocery: boolean;
 }) {
   const people = new Map(session.people.map((person) => [person.id, person]));
-  const editable = plan.status === 'draft';
+  const draft = plan.status === 'draft';
+  const today = dateInLondon();
+  const active = plan.status === 'approved' && plan.days.at(-1)!.date >= today;
   return (
     <>
       {plan.diagnostics.length > 0 ? (
         <aside className="plan-notes" aria-labelledby="plan-notes-title">
-          <h2 id="plan-notes-title">
-            {editable ? 'Draft notes' : 'Plan notes'}
-          </h2>
+          <h2 id="plan-notes-title">{draft ? 'Draft notes' : 'Plan notes'}</h2>
           <ul>
             {plan.diagnostics.map((diagnostic, index) => (
               <li key={`${diagnostic.code}-${index}`}>{diagnostic.message}</li>
@@ -366,13 +418,14 @@ function Plan({
         </aside>
       ) : (
         <p className="plan-ready-note">
-          This {editable ? 'draft' : 'approved plan'} meets the core planning
+          This {draft ? 'draft' : 'approved plan'} meets the core planning
           ranges.
         </p>
       )}
       <GroceryListSection
         error={groceryError}
         groceryList={groceryList}
+        editable={active}
         onChange={onGroceryChange}
         onRetry={refreshGrocery}
         updating={updatingGrocery}
@@ -388,11 +441,12 @@ function Plan({
               {day.slots.map(({ meal, mealType, pinned }) => {
                 const slotKey = `${day.date}:${mealType}`;
                 const updating = updatingSlot === slotKey;
+                const editable = draft || day.date >= today;
                 return (
                   <section className="meal-slot" key={mealType}>
                     <div className="meal-slot-heading">
                       <p className="meal-slot-label">{mealType}</p>
-                      {meal === null || !editable ? null : (
+                      {meal === null || !draft ? null : (
                         <button
                           aria-label={`${pinned ? 'Unpin' : 'Pin'} ${meal.recipeTitle} on ${dayName(day.date)}`}
                           aria-pressed={pinned}
@@ -530,12 +584,14 @@ function Plan({
 }
 
 function GroceryListSection({
+  editable,
   error,
   groceryList,
   onChange,
   onRetry,
   updating,
 }: {
+  readonly editable: boolean;
   readonly error: string | undefined;
   readonly groceryList: GroceryList | null;
   readonly onChange: (change: GroceryListChange) => void;
@@ -589,6 +645,7 @@ function GroceryListSection({
           {groceryList.kind === 'active'
             ? groceryList.items.map((item) => (
                 <ActiveGroceryItem
+                  editable={editable}
                   item={item}
                   key={item.id}
                   onChange={onChange}
@@ -610,7 +667,7 @@ function GroceryListSection({
               ))}
         </ul>
       )}
-      {groceryList?.kind === 'active' ? (
+      {groceryList?.kind === 'active' && editable ? (
         <form className="grocery-add-item" onSubmit={addItem}>
           <input
             aria-label="Item name"
@@ -654,10 +711,12 @@ type ActiveGroceryItemValue = Extract<
 >['items'][number];
 
 function ActiveGroceryItem({
+  editable,
   item,
   onChange,
   updating,
 }: {
+  readonly editable: boolean;
   readonly item: ActiveGroceryItemValue;
   readonly onChange: (change: GroceryListChange) => void;
   readonly updating: boolean;
@@ -685,7 +744,7 @@ function ActiveGroceryItem({
         item.checked ? ' grocery-item-checked' : ''
       }`}
     >
-      {editing ? (
+      {editing && editable ? (
         <form className="grocery-edit-item" onSubmit={save}>
           <input
             aria-label="Item name"
@@ -721,7 +780,7 @@ function ActiveGroceryItem({
           <label>
             <input
               checked={item.checked}
-              disabled={updating}
+              disabled={updating || !editable}
               onChange={(event) =>
                 onChange({
                   action: 'set-checked',
@@ -737,28 +796,30 @@ function ActiveGroceryItem({
             </span>
           </label>
           <strong>{formatGroceryQuantity(item.quantity, item.unit)}</strong>
-          <span className="grocery-item-actions">
-            <button
-              aria-label={`Edit ${item.name}`}
-              disabled={updating}
-              onClick={() => setEditing(true)}
-              title="Edit"
-              type="button"
-            >
-              <PencilIcon />
-            </button>
-            <button
-              aria-label={`Remove ${item.name}`}
-              disabled={updating}
-              onClick={() =>
-                onChange({ action: 'remove-item', itemId: item.id })
-              }
-              title="Remove"
-              type="button"
-            >
-              <CrossIcon />
-            </button>
-          </span>
+          {editable ? (
+            <span className="grocery-item-actions">
+              <button
+                aria-label={`Edit ${item.name}`}
+                disabled={updating}
+                onClick={() => setEditing(true)}
+                title="Edit"
+                type="button"
+              >
+                <PencilIcon />
+              </button>
+              <button
+                aria-label={`Remove ${item.name}`}
+                disabled={updating}
+                onClick={() =>
+                  onChange({ action: 'remove-item', itemId: item.id })
+                }
+                title="Remove"
+                type="button"
+              >
+                <CrossIcon />
+              </button>
+            </span>
+          ) : null}
         </>
       )}
     </li>
@@ -837,13 +898,77 @@ function withinRange(
   return ratio >= minimum && ratio <= maximum;
 }
 
+function availableWeeks(
+  history: WeeklyPlanHistory | null,
+  planningWeekStart: string,
+): string[] {
+  return [
+    ...new Set([
+      planningWeekStart,
+      ...(history?.items.map(({ weekStart }) => weekStart) ?? []),
+    ]),
+  ].sort((left, right) => right.localeCompare(left));
+}
+
+function defaultWeekStart(
+  history: WeeklyPlanHistory,
+  planningWeekStart: string,
+): string {
+  const current = currentMonday();
+  return history.items.some(({ weekStart }) => weekStart === current)
+    ? current
+    : planningWeekStart;
+}
+
+function addHistoryWeek(
+  history: WeeklyPlanHistory | null,
+  plan: WeeklyPlan,
+): WeeklyPlanHistory | null {
+  if (history === null || plan.approvedAt === null) return history;
+  return {
+    items: [
+      { approvedAt: plan.approvedAt, weekStart: plan.weekStart },
+      ...history.items.filter(({ weekStart }) => weekStart !== plan.weekStart),
+    ].sort((left, right) => right.weekStart.localeCompare(left.weekStart)),
+  };
+}
+
 function nextMonday(): string {
-  const date = new Date();
-  const daysUntilMonday = (8 - date.getDay()) % 7 || 7;
-  date.setDate(date.getDate() + daysUntilMonday);
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join('-');
+  return addDate(currentMonday(), 7);
+}
+
+function currentMonday(): string {
+  const today = dateInLondon();
+  const date = new Date(`${today}T00:00:00Z`);
+  return addDate(today, -((date.getUTCDay() + 6) % 7));
+}
+
+function dateInLondon(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: 'Europe/London',
+    year: 'numeric',
+  }).formatToParts(now);
+  const value = new Map(parts.map((part) => [part.type, part.value]));
+  return `${value.get('year')}-${value.get('month')}-${value.get('day')}`;
+}
+
+function addDate(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function weekContext(weekStart: string): string {
+  if (weekStart === currentMonday()) return 'This week';
+  if (weekStart === nextMonday()) return 'Next week';
+  return 'Plan history';
+}
+
+function weekOptionLabel(weekStart: string): string {
+  const context = weekContext(weekStart);
+  return `${context === 'Plan history' ? '' : `${context} · `}${weekLabel(weekStart)}`;
 }
 
 function localDate(value: string): Date {

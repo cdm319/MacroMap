@@ -9,7 +9,7 @@ import type { GeneratedWeeklyPlan } from '@macromap/domain';
 import { z } from 'zod';
 
 export const revisionModel = 'gpt-5.6-luna';
-export const revisionPromptVersion = 'weekly-plan-revision-v1';
+export const revisionPromptVersion = 'weekly-plan-revision-v2';
 export const monthlyAiCeilingMicrousd = 5_000_000;
 
 const maximumRecipes = 500;
@@ -261,7 +261,11 @@ identifies all suitable saved candidate recipes; MacroMap chooses among them.
 A limit-recipes operation groups every supplied recipe matching the user's
 restriction. If the user says "less" without a number, reduce the current number
 of matching slots by exactly one. "No", "none", "avoid", or "remove" means a
-maximum of zero. Preserve pinned meals when applying broad limits. Use
-set-portion only for an explicit profile and allowed serving value. Return low
-confidence when the request is ambiguous, unsupported, or cannot be expressed
+maximum of zero. A restrict-meal-type operation identifies every saved candidate
+allowed for one meal type. Use one restrict-meal-type operation for requests such
+as "only overnight oats for breakfasts"; do not emit one replace-slot operation
+per day. Preserve pinned meals when applying broad limits. Use set-portion only
+for an explicit profile and allowed serving value. High confidence requires at
+least one operation. Return low confidence with no operations when the request
+is ambiguous, unsupported, has no matching candidates, or cannot be expressed
 with these operations.`;

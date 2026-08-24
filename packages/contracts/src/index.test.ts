@@ -587,10 +587,32 @@ describe('shared API contracts', () => {
             type: 'limit-recipes',
           },
         ],
-        schemaVersion: 1,
+        schemaVersion: 2,
         summary: 'Reduce chicken by one meal.',
       }),
-    ).toMatchObject({ confidence: 'high', schemaVersion: 1 });
+    ).toMatchObject({ confidence: 'high', schemaVersion: 2 });
+    expect(
+      weeklyPlanRevisionIntentSchema.parse({
+        confidence: 'high',
+        operations: [
+          {
+            candidateRecipeIds: ['00000000-0000-4000-8000-000000000202'],
+            mealType: 'breakfast',
+            type: 'restrict-meal-type',
+          },
+        ],
+        schemaVersion: 2,
+        summary: 'Use only overnight oats for breakfast.',
+      }),
+    ).toMatchObject({ confidence: 'high', schemaVersion: 2 });
+    expect(() =>
+      weeklyPlanRevisionIntentSchema.parse({
+        confidence: 'high',
+        operations: [],
+        schemaVersion: 2,
+        summary: 'Breakfast updated.',
+      }),
+    ).toThrow();
     expect(() =>
       weeklyPlanRevisionRequestSchema.parse({
         instruction: 'x'.repeat(501),

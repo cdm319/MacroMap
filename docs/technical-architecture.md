@@ -1,6 +1,6 @@
 # MacroMap technical architecture
 
-Status: Approved; Phase 5c implemented
+Status: Approved; Phase 5c complete
 Last reviewed: 2026-08-24
 
 ## Purpose and authority
@@ -419,12 +419,14 @@ names. It does not send nutrition targets or values, cooking instructions,
 photos, URLs, groceries, authentication details, or the raw Cognito subject.
 The subject is converted to a one-way safety identifier.
 
-The model can propose only `replace-slot`, `limit-recipes`, and `set-portion`
-operations. Application code rejects unknown IDs, wrong meal types, conflicts,
-low confidence, and invalid serving sizes before any draft write. The existing
-deterministic planner chooses recipes, checks macro ranges, preserves pins, and
-minimises consequential substitutions. The model never receives database or
-application tools.
+The model can propose only `replace-slot`, `limit-recipes`,
+`restrict-meal-type`, and `set-portion` operations. Meal-type restrictions carry
+an allowlist of matching saved recipe IDs so one bounded operation can cover a
+whole week. Application code rejects unknown IDs, wrong meal types, conflicts,
+empty high-confidence intents, low confidence, and invalid serving sizes before
+any draft write. The existing deterministic planner chooses recipes, checks
+macro ranges, preserves pins, and minimises consequential substitutions. The
+model never receives database or application tools.
 
 AI does not provide authoritative nutrition, invent recipes, execute database
 operations, approve plans, or decide grocery quantities. Prompts, schemas,

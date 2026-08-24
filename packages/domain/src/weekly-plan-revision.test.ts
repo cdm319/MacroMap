@@ -9,6 +9,10 @@ import { reviseWeeklyPlan } from './weekly-plan-revision.js';
 
 const chickenId = '00000000-0000-4000-8000-000000000201';
 const vegetableId = '00000000-0000-4000-8000-000000000202';
+const omeletteId = '00000000-0000-4000-8000-000000000203';
+const muffinId = '00000000-0000-4000-8000-000000000204';
+const overnightOatsId = '00000000-0000-4000-8000-000000000205';
+const chocolateOatsId = '00000000-0000-4000-8000-000000000206';
 const personId = '00000000-0000-4000-8000-000000000101';
 
 const chicken = recipe(chickenId, 'Chicken bowl');
@@ -28,7 +32,7 @@ describe('weekly plan revision', () => {
           type: 'replace-slot',
         },
       ],
-      schemaVersion: 1,
+      schemaVersion: 2,
       summary: 'Replace Wednesday dinner.',
     });
 
@@ -58,7 +62,7 @@ describe('weekly plan revision', () => {
             type: 'limit-recipes',
           },
         ],
-        schemaVersion: 1,
+        schemaVersion: 2,
         summary: 'Use chicken once less.',
       },
     );
@@ -70,6 +74,53 @@ describe('weekly plan revision', () => {
     expect(
       recipeIds(result.plan).filter((id) => id === vegetableId),
     ).toHaveLength(1);
+  });
+
+  it('uses only saved overnight oats for breakfast without changing other meals', () => {
+    const omelette = recipe(omeletteId, 'Omelette', ['breakfast']);
+    const muffin = recipe(muffinId, 'Breakfast muffin', ['breakfast']);
+    const lunch = recipe(chickenId, 'Chicken bowl', ['lunch']);
+    const dinner = recipe(vegetableId, 'Summer vegetable bowl', ['dinner']);
+    const overnightOats = recipe(overnightOatsId, 'Blueberry overnight oats', [
+      'breakfast',
+    ]);
+    const chocolateOats = recipe(chocolateOatsId, 'Chocolate overnight oats', [
+      'breakfast',
+    ]);
+    const current = generateWeeklyPlan(
+      planningInput([omelette, muffin, lunch, dinner]),
+    );
+    const result = reviseWeeklyPlan(
+      planningInput([
+        omelette,
+        muffin,
+        overnightOats,
+        chocolateOats,
+        lunch,
+        dinner,
+      ]),
+      current,
+      {
+        confidence: 'high',
+        operations: [
+          {
+            candidateRecipeIds: [overnightOatsId, chocolateOatsId],
+            mealType: 'breakfast',
+            type: 'restrict-meal-type',
+          },
+        ],
+        schemaVersion: 2,
+        summary: 'Use only overnight oats recipes for breakfast.',
+      },
+    );
+
+    expect(result.changes).toHaveLength(7);
+    const allowedBreakfasts = new Set([overnightOatsId, chocolateOatsId]);
+    for (const [index, day] of result.plan.days.entries()) {
+      expect(allowedBreakfasts.has(day.slots[0]!.meal!.recipeId)).toBe(true);
+      expect(day.slots[0]!.pinned).toBe(true);
+      expect(day.slots.slice(1)).toEqual(current.days[index]!.slots.slice(1));
+    }
   });
 
   it('keeps pins authoritative for broad requests', () => {
@@ -90,10 +141,67 @@ describe('weekly plan revision', () => {
             type: 'limit-recipes',
           },
         ],
-        schemaVersion: 1,
+        schemaVersion: 2,
         summary: 'Remove chicken.',
       }),
     ).toThrow('Pinned meals prevent MacroMap');
+  });
+
+  it('keeps pins authoritative for meal-type restrictions', () => {
+    const omelette = recipe(omeletteId, 'Omelette', ['breakfast']);
+    const overnightOats = recipe(overnightOatsId, 'Blueberry overnight oats', [
+      'breakfast',
+    ]);
+    const current = setWeeklyPlanMealPinned(
+      generateWeeklyPlan(
+        planningInput([
+          omelette,
+          recipe(chickenId, 'Chicken bowl', ['lunch']),
+          recipe(vegetableId, 'Summer vegetable bowl', ['dinner']),
+        ]),
+      ),
+      {
+        date: '2026-08-24',
+        mealType: 'breakfast',
+        pinned: true,
+      },
+    );
+
+    expect(() =>
+      reviseWeeklyPlan(
+        planningInput([
+          omelette,
+          overnightOats,
+          recipe(chickenId, 'Chicken bowl', ['lunch']),
+          recipe(vegetableId, 'Summer vegetable bowl', ['dinner']),
+        ]),
+        current,
+        {
+          confidence: 'high',
+          operations: [
+            {
+              candidateRecipeIds: [overnightOatsId],
+              mealType: 'breakfast',
+              type: 'restrict-meal-type',
+            },
+          ],
+          schemaVersion: 2,
+          summary: 'Use only overnight oats for breakfast.',
+        },
+      ),
+    ).toThrow('Pinned meals prevent MacroMap');
+  });
+
+  it('rejects a high-confidence interpretation with no changes', () => {
+    const current = generateWeeklyPlan(planningInput([chicken]));
+    expect(() =>
+      reviseWeeklyPlan(planningInput([chicken]), current, {
+        confidence: 'high',
+        operations: [],
+        schemaVersion: 2,
+        summary: 'Breakfast updated.',
+      }),
+    ).toThrow('did not identify a plan change');
   });
 
   it('does not execute a low-confidence interpretation', () => {
@@ -102,7 +210,7 @@ describe('weekly plan revision', () => {
       reviseWeeklyPlan(planningInput([chicken, vegetables]), current, {
         confidence: 'low',
         operations: [],
-        schemaVersion: 1,
+        schemaVersion: 2,
         summary: 'The request is ambiguous.',
       }),
     ).toThrow('more specific instruction');
@@ -132,11 +240,15 @@ function planningInput(
   };
 }
 
-function recipe(id: string, title: string): PlanningRecipe {
+function recipe(
+  id: string,
+  title: string,
+  mealTypes: PlanningRecipe['mealTypes'] = ['breakfast', 'lunch', 'dinner'],
+): PlanningRecipe {
   return {
     id,
     ingredients: [title],
-    mealTypes: ['breakfast', 'lunch', 'dinner'],
+    mealTypes,
     nutrition: {
       carbsGrams: 50,
       fatGrams: 15,

@@ -5,6 +5,7 @@ import {
   setWeeklyPlanMealPortion,
   type FixedPlanningSlot,
   type GeneratedWeeklyPlan,
+  type PlanningRecipe,
   type WeeklyPlanningInput,
 } from './planner.js';
 
@@ -43,6 +44,30 @@ export function reviseWeeklyPlan(
       plan = setWeeklyPlanMealPinned(plan, { ...operation, pinned: true });
       continue;
     }
+    if (operation.type === 'restrict-meal-type') {
+      const allowed = new Set(operation.candidateRecipeIds);
+      const matching = planSlots(plan).filter(
+        ({ mealType }) => mealType === operation.mealType,
+      );
+      const replacements = matching.filter(
+        ({ meal }) => meal === null || !allowed.has(meal.recipeId),
+      );
+      if (replacements.some(({ pinned }) => pinned)) {
+        throw new RangeError(
+          'Pinned meals prevent MacroMap from applying that request.',
+        );
+      }
+      if (replacements.length > 0) {
+        plan = replanSlots(input, plan, replacements.map(slotKey), {
+          allowedRecipeIds: operation.candidateRecipeIds,
+        });
+        for (const slot of replacements) {
+          plan = setWeeklyPlanMealPinned(plan, { ...slot, pinned: true });
+        }
+      }
+      for (const slot of matching) protectedSlots.add(slotKey(slot));
+      continue;
+    }
 
     for (const recipeId of operation.recipeIds) {
       excludedRecipeIds.add(recipeId);
@@ -77,7 +102,8 @@ export function reviseWeeklyPlan(
     }
   }
 
-  if (hasMacroShortfall(plan)) {
+  let changes = describeChanges(current, plan, input);
+  if (changes.length > 0 && hasMacroShortfall(plan)) {
     const fixedSlots = planSlots(plan).filter(
       (slot) => slot.pinned || protectedSlots.has(slotKey(slot)),
     );
@@ -87,9 +113,10 @@ export function reviseWeeklyPlan(
       fixedSlots,
       preferredSlots: planSlots(plan),
     });
+    changes = describeChanges(current, plan, input);
   }
 
-  return { changes: describeChanges(current, plan, input), plan };
+  return { changes, plan };
 }
 
 function replanSlots(
@@ -128,12 +155,16 @@ function validateIntent(
       'MacroMap needs a more specific instruction before changing the draft.',
     );
   }
+  if (intent.operations.length === 0) {
+    throw new RangeError('That request did not identify a plan change.');
+  }
 
   const recipes = new Map(input.recipes.map((recipe) => [recipe.id, recipe]));
   const people = new Set(input.people.map(({ id }) => id));
   const replacements = new Set<string>();
   const portions = new Set<string>();
   const limitedRecipes = new Set<string>();
+  const restrictedMealTypes = new Set<MealType>();
 
   for (const operation of intent.operations) {
     if (operation.type === 'replace-slot') {
@@ -143,15 +174,11 @@ function validateIntent(
         throw new RangeError('A meal can be replaced only once per request.');
       }
       replacements.add(key);
-      for (const recipeId of operation.candidateRecipeIds) {
-        const recipe = recipes.get(recipeId);
-        if (
-          recipe === undefined ||
-          !recipe.mealTypes.includes(operation.mealType)
-        ) {
-          throw new RangeError('The request referenced an unavailable recipe.');
-        }
-      }
+      validateCandidates(
+        recipes,
+        operation.mealType,
+        operation.candidateRecipeIds,
+      );
       continue;
     }
 
@@ -165,6 +192,19 @@ function validateIntent(
         throw new RangeError('A portion can be changed only once per request.');
       }
       portions.add(key);
+      continue;
+    }
+
+    if (operation.type === 'restrict-meal-type') {
+      if (restrictedMealTypes.has(operation.mealType)) {
+        throw new RangeError('A meal type can be restricted only once.');
+      }
+      restrictedMealTypes.add(operation.mealType);
+      validateCandidates(
+        recipes,
+        operation.mealType,
+        operation.candidateRecipeIds,
+      );
       continue;
     }
 
@@ -182,10 +222,32 @@ function validateIntent(
   for (const operation of intent.operations) {
     if (
       operation.type === 'replace-slot' &&
+      (restrictedMealTypes.has(operation.mealType) ||
+        operation.candidateRecipeIds.some((id) => limitedRecipes.has(id)))
+    ) {
+      throw new RangeError('The request contains conflicting operations.');
+    }
+    if (
+      operation.type === 'restrict-meal-type' &&
       operation.candidateRecipeIds.some((id) => limitedRecipes.has(id))
     ) {
-      throw new RangeError('A replacement conflicts with a requested limit.');
+      throw new RangeError('A meal-type restriction conflicts with a limit.');
     }
+  }
+}
+
+function validateCandidates(
+  recipes: ReadonlyMap<string, PlanningRecipe>,
+  mealType: MealType,
+  recipeIds: ReadonlyArray<string>,
+): void {
+  if (
+    recipeIds.some((id) => {
+      const recipe = recipes.get(id);
+      return recipe === undefined || !recipe.mealTypes.includes(mealType);
+    })
+  ) {
+    throw new RangeError('The request referenced an unavailable recipe.');
   }
 }
 

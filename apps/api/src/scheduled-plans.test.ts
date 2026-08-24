@@ -183,7 +183,7 @@ describe('conversational weekly-plan revisions', () => {
             type: 'replace-slot',
           },
         ],
-        schemaVersion: 1,
+        schemaVersion: 2,
         summary: 'Use a summery Wednesday dinner.',
       }),
     };

@@ -518,14 +518,6 @@ function Plan({
           ranges.
         </p>
       )}
-      <GroceryListSection
-        error={groceryError}
-        groceryList={groceryList}
-        editable={active}
-        onChange={onGroceryChange}
-        onRetry={refreshGrocery}
-        updating={updatingGrocery}
-      />
       <div className="weekly-timetable">
         {plan.days.map((day) => (
           <article className="plan-day" key={day.date}>
@@ -675,6 +667,14 @@ function Plan({
           </article>
         ))}
       </div>
+      <GroceryListSection
+        error={groceryError}
+        groceryList={groceryList}
+        editable={active}
+        onChange={onGroceryChange}
+        onRetry={refreshGrocery}
+        updating={updatingGrocery}
+      />
     </>
   );
 }

@@ -605,6 +605,13 @@ export const weeklyPlanRevisionIntentSchema = z
             .strict(),
           z
             .object({
+              candidateRecipeIds: z.array(opaqueIdSchema).min(1).max(50),
+              mealType: mealTypeSchema,
+              type: z.literal('restrict-meal-type'),
+            })
+            .strict(),
+          z
+            .object({
               date: localDateSchema,
               mealType: mealTypeSchema,
               personId: opaqueIdSchema,
@@ -615,10 +622,19 @@ export const weeklyPlanRevisionIntentSchema = z
         ]),
       )
       .max(4),
-    schemaVersion: z.literal(1),
+    schemaVersion: z.literal(2),
     summary: z.string().trim().min(1).max(240),
   })
-  .strict();
+  .strict()
+  .superRefine((intent, context) => {
+    if (intent.confidence === 'high' && intent.operations.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A high-confidence intent must contain an operation.',
+        path: ['operations'],
+      });
+    }
+  });
 
 export const weeklyPlanRevisionResponseSchema = z
   .object({
@@ -676,6 +692,24 @@ export const weeklyPlanRevisionIntentJsonSchema = {
           {
             additionalProperties: false,
             properties: {
+              candidateRecipeIds: {
+                items: { type: 'string' },
+                maxItems: 50,
+                minItems: 1,
+                type: 'array',
+              },
+              mealType: {
+                enum: ['breakfast', 'lunch', 'dinner'],
+                type: 'string',
+              },
+              type: { const: 'restrict-meal-type', type: 'string' },
+            },
+            required: ['type', 'mealType', 'candidateRecipeIds'],
+            type: 'object',
+          },
+          {
+            additionalProperties: false,
+            properties: {
               date: { type: 'string' },
               mealType: {
                 enum: ['breakfast', 'lunch', 'dinner'],
@@ -693,7 +727,7 @@ export const weeklyPlanRevisionIntentJsonSchema = {
       maxItems: 4,
       type: 'array',
     },
-    schemaVersion: { const: 1, type: 'integer' },
+    schemaVersion: { const: 2, type: 'integer' },
     summary: { maxLength: 240, minLength: 1, type: 'string' },
   },
   required: ['schemaVersion', 'confidence', 'summary', 'operations'],

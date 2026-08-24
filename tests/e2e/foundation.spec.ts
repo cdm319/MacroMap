@@ -876,6 +876,9 @@ test('generates and reviews a weekly timetable', async ({ page }) => {
   await expect(
     page.getByRole('heading', { level: 2, name: 'Grocery list' }),
   ).toBeVisible();
+  await expect(page.locator('.weekly-timetable + .grocery-list')).toHaveCount(
+    1,
+  );
   await expect(page.getByText('700 g')).toBeVisible();
   await expect(page.getByText('Check quantities')).toBeVisible();
 

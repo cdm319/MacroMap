@@ -1,6 +1,6 @@
 # API conventions
 
-Status: Phase 5c implemented
+Status: Phase 5c complete
 Last reviewed: 2026-08-24
 
 ## Phase 1 session endpoint
@@ -280,10 +280,13 @@ content remains stored with the import.
   `instruction` of at most 500 characters and the current draft `version`.
   OpenAI translates it into at most four constrained operations; MacroMap then
   validates all referenced dates, profiles, recipes, meal types, pins, and
-  serving values before deterministic minimal-change planning. The response
-  contains the versioned draft, a short interpretation summary, and the exact
-  meal or portion changes. Low-confidence or unsupported requests return
-  `422 REVISION_NEEDS_REVIEW` without changing the draft. Provider failure
+  serving values before deterministic minimal-change planning. One bulk
+  meal-type restriction can replace every nonconforming unpinned slot from an
+  allowlist of matching saved recipes. A high-confidence interpretation must
+  contain at least one operation. The response contains the versioned draft, a
+  short interpretation summary, and the exact meal or portion changes.
+  Low-confidence or unsupported requests return `422 REVISION_NEEDS_REVIEW`
+  without changing the draft. Provider failure
   returns `503 AI_UNAVAILABLE`, the monthly application ceiling returns
   `429 AI_BUDGET_REACHED`, and stale versions return
   `409 PLAN_VERSION_CONFLICT`.

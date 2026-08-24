@@ -90,6 +90,7 @@ describe('OpenAI weekly-plan interpretation', () => {
       tools: [],
     });
     expect(body.safety_identifier).toMatch(/^[a-f0-9]{64}$/u);
+    expect(body.input[0]!.content).toContain('only overnight oats');
     const sentContext = JSON.parse(body.input[1]!.content) as object;
     expect(JSON.stringify(sentContext)).toContain('chicken breast');
     expect(JSON.stringify(sentContext)).not.toContain('nutrition');
@@ -130,6 +131,43 @@ describe('OpenAI weekly-plan interpretation', () => {
       2,
       'call-2',
       expect.objectContaining({ status: 'succeeded' }),
+    );
+  });
+
+  it('rejects a high-confidence response with no operations', async () => {
+    const calls = callRepository();
+    vi.mocked(calls.reserve)
+      .mockResolvedValueOnce('call-1')
+      .mockResolvedValueOnce('call-2');
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        openAiResponse({
+          confidence: 'high',
+          operations: [],
+          schemaVersion: 2,
+          summary: 'Breakfast updated.',
+        }),
+      )
+      .mockResolvedValueOnce(openAiResponse(validIntent()));
+    const interpreter = createOpenAiRevisionInterpreter({
+      calls,
+      fetch: request as unknown as typeof fetch,
+      getApiKey: vi.fn().mockResolvedValue('secret-key'),
+    });
+
+    await interpreter.interpret(
+      subject,
+      'Only overnight oats for breakfast.',
+      plan,
+      context,
+    );
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(calls.finish).toHaveBeenNthCalledWith(
+      1,
+      'call-1',
+      expect.objectContaining({ status: 'invalid' }),
     );
   });
 
@@ -209,7 +247,7 @@ function validIntent() {
         type: 'limit-recipes' as const,
       },
     ],
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
     summary: 'Use chicken less often.',
   };
 }

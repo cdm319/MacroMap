@@ -177,10 +177,11 @@ not become permanent preferences.
 
 Conversational revision is available only while reviewing the current draft.
 It supports direct meal replacement, broad recipe limits such as "less
-chicken", and explicit per-person portion changes. Ambiguous or unsupported
-requests ask for human review rather than guessing. AI interprets the request;
-deterministic application code remains responsible for recipe selection,
-macros, portions, pins, and persistence.
+chicken", meal-type restrictions such as "only overnight oats for breakfast",
+and explicit per-person portion changes. Ambiguous or unsupported requests ask
+for human review rather than guessing. AI interprets the request; deterministic
+application code remains responsible for recipe selection, macros, portions,
+pins, and persistence.
 
 When processing a change, the planner:
 
@@ -209,7 +210,7 @@ grocery history once they are in the past.
 
 ## Grocery list
 
-- A provisional grocery list appears alongside the draft.
+- A provisional grocery list appears below the draft timetable.
 - It updates as the plan changes.
 - On approval, it becomes the active grocery list for the week.
 - It includes every required ingredient because pantry contents are not

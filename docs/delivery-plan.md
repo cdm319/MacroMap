@@ -1,6 +1,6 @@
 # MacroMap MVP delivery plan
 
-Status: Approved implementation sequence; Phase 5c implemented
+Status: Approved implementation sequence; Phase 5c complete
 Last reviewed: 2026-08-24
 
 ## Delivery principles
@@ -54,13 +54,13 @@ Current progress:
   reconciles the grocery list while retaining additions, overrides, removals,
   and checked state. Past meals are read-only, and approved weeks are available
   from plan history. This slice needed no database schema update.
-- Phase 5c is implemented in source. A bounded OpenAI interpretation step turns
+- Phase 5c is complete. A bounded OpenAI interpretation step turns
   free text into a strict, versioned intent; deterministic code validates and
-  applies the smallest viable draft change. The USD 5 monthly application
+  applies the smallest viable draft change, including whole-week meal-type
+  restrictions backed by matching saved recipes. The USD 5 monthly application
   ceiling is reserved before every attempt and usage is recorded. The owner
-  applied and verified its additive `008-ai-calls.sql` production schema update
-  and created its runtime secret on 24 August 2026. This slice awaits review and
-  merge.
+  applied and verified its additive `008-ai-calls.sql` production schema update,
+  created its runtime secret, and deployed the slice on 24 August 2026.
 - Phase 6 has not started.
 
 ## Phase 0: Repository and contracts
@@ -218,8 +218,8 @@ Delivery slices:
 - **5c — Conversational revision:** bounded structured AI interpretation,
   deterministic validation, and the smallest viable plan change. Implemented
   with a 500-recipe limit, no provider-side response storage, one retry only
-  for invalid structured output, and an application-enforced USD 5 monthly
-  ceiling.
+  for invalid structured output, whole-meal-type restrictions represented as a
+  single operation, and an application-enforced USD 5 monthly ceiling.
 
 Exit criteria:
 
